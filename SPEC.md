@@ -123,7 +123,7 @@ Postgres. Every table also has `created_at`.
 | `eval_cases` | id, dataset_id, variables (jsonb), user_message, expected, check_type (`contains`, `exact`, `json_field`) |
 | `eval_runs` | id, dataset_id, prompt_id, version_a, version_b, models (text[]), status |
 | `eval_results` | id, run_id, case_id, version_id, model, output, passed, latency_ms, cost_inr, error |
-| `cache_entries` | id, team_id, scope_hash, question_literals, embedding vector(384), response (jsonb), expires_at |
+| `cache_entries` | id, team_id, scope_hash, question (redacted), meaningful_words, embedding vector(384), answer, model, expires_at |
 | `traces` | request_id (primary key), team_id, route, provider, model, input_tokens, output_tokens, usage_estimated, cost_inr, latency_ms, first_token_ms, overhead_ms, cache_status, attempts (jsonb: the fallback chain), status_code, error_code, prompt_version_id, redacted_preview |
 | `shadow_results` | id, request_id, primary_model, shadow_model, both outputs (redacted), latencies, costs |
 | `agent_orders`, `agent_refunds` | Mock data. `agent_refunds.order_id` is unique, so a refund cannot be issued twice |
@@ -243,7 +243,8 @@ both take the last slot. A fixed window would allow double the limit across a mi
 
 We always send `stream_options.include_usage` upstream, and forward the usage chunk only if the client asked for it.
 Overspend is limited to the estimation error of requests in flight. Repair calls are charged to the team.
-Budgets reset on the 1st of each month, IST; `Retry-After` is the time until then.
+If the gateway process is killed mid-request, that reservation stays until the month ends: we would rather
+under-spend than over-spend. Budgets reset on the 1st of each month, IST; `Retry-After` is the time until then.
 
 **If Redis is down, we allow the request** and count it. A limiter outage must not become an LLM outage. The cost
 is that limits are not enforced meanwhile.
@@ -254,30 +255,30 @@ is that limits are not enforced meanwhile.
 
 ```text
 scope_hash = sha256(team_id, route or pinned model, system prompt, all messages before the last,
-                    temperature, top_p, max_tokens, seed, stop, response_format)
+                    every other setting sent to the provider)
 ```
 
 `stream` is left out on purpose, so streaming and non-streaming requests share entries.
 
-**Lookup.** Embed the last user message, then:
+**Lookup.** Within that scope, a hit needs both of these:
 
-```sql
-SELECT response, 1 - (embedding <=> :question) AS similarity
-FROM cache_entries
-WHERE team_id = :team AND scope_hash = :scope
-  AND question_literals = :literals AND expires_at > now()
-ORDER BY embedding <=> :question LIMIT 1
-```
+1. **The same meaningful words in the same order.** We drop punctuation, capitals and a short list of filler words
+   ("what is", "please", "can you"), then compare. This is an indexed query.
+2. **Embedding similarity of at least the threshold** (default 0.95). It is computed only if step 1 found something,
+   so a miss costs no embedding time.
 
-It is a hit if `similarity >= threshold` (default 0.95).
+**Why similarity alone is not enough.** "Flights from Delhi to Mumbai" and "Flights from Mumbai to Delhi" score 0.996,
+higher than most real rephrasings. On our labelled pairs (`scripts/measure_cache.py`), at the default threshold:
 
-**Why `question_literals`.** "Status of order 1234" and "status of order 1235" have nearly identical embeddings but
-different answers. We extract numbers, IDs containing digits, and negations (`not`, `never`, `without`...), and
-require an exact match. A threshold alone cannot satisfy "never serve a wrong answer".
-Similar wording with a different meaning ("enable" and "disable") remains a risk. Phase 2 measures the threshold
-on labelled question pairs and records the results.
+| Check | Correct hits | Wrong answers |
+|---|---|---|
+| Similarity only | 9 of 18 | 5 of 22 |
+| Similarity and words | 5 of 18 | 0 of 22 |
 
-**Skipped when:** tools are present, the last message is not from the user, temperature is above the team's maximum
+We accept fewer hits, because a wrong answer is worse than a miss. The pairs are few and we wrote them ourselves,
+so this shows the method works, not that a wrong hit is impossible.
+
+**Skipped when:** tools are present, the question is longer than 500 characters, the last message is not from the user, temperature is above the team's maximum
 (default 0), or the chaos or bypass header is set.
 
 **Stored only when:** the response finished with `stop` and passed schema validation if there was a schema.
@@ -296,8 +297,9 @@ approximate index filters after searching and could miss valid entries.
 - Redaction is one-way. The model and the client's answer see the placeholder.
 
 **Blocked topics** use a case-insensitive whole-phrase match on user messages. It is predictable and easy to explain,
-but blocking `politics` does not catch "who should I vote for?". In Phase 2 I will test embedding similarity as a
-second check, and add it only if it separates labelled examples cleanly.
+but blocking `politics` does not catch "who should I vote for?". We tested embedding similarity as a
+second check and rejected it: "who should I vote for" scores 0.56 against `politics`, while a harmless question about
+stomach ache scores 0.58 against `medical advice`, so no threshold separates them.
 
 **JSON schema**
 
@@ -306,6 +308,9 @@ second check, and add it only if it separates labelled examples cleanly.
 3. On failure, make one repair call containing the invalid output and the validation error.
 4. Still invalid → 502 `schema_validation_failed`.
 5. If the client asked to stream, replay the valid result as SSE.
+
+`patternProperties` and remote `$ref`s are refused, and `pattern` has a time limit, because a client-written schema could
+otherwise freeze the gateway or make it call internal URLs.
 
 A response that contains tool calls is not a final answer, so it is not validated.
 
@@ -371,4 +376,7 @@ model. The user never waits for it.
 9. **Admin UI** has one login from env and a signed, `SameSite=Strict` session cookie. No roles.
 10. **Only known request fields are forwarded** (an allowlist in `gateway/schemas.py`). Unknown fields are dropped.
 11. **Reasoning effort defaults to `low`** on models that reason, to limit latency and cost. Clients can override it.
-12. **`USD_TO_INR` defaults to 90.** This is a placeholder; set it to the current rate before submission.
+12. **The RPM limit is per key**, taken from the team. Rejected requests do not count towards it.
+13. **Token budget** defaults to 5 million a month.
+14. **A cache hit reports zero usage**, because no tokens were used.
+15. **`USD_TO_INR` defaults to 90.** This is a placeholder; set it to the current rate before submission.

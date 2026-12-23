@@ -36,7 +36,7 @@ The redactor moves here from Phase 2 because Phase 1 is public: it should not le
 1. RPM and budget Lua scripts; reserve and settle.
 2. Blocked topics, JSON schema validation with one repair.
 3. Semantic cache, literal guard, SSE replay.
-4. Measure the cache threshold on about 30 labelled question pairs.
+4. Measure the cache threshold on 40 labelled question pairs.
 
 **Done when**
 - [ ] 50 concurrent requests cannot exceed an RPM or budget limit that allows only some of them.

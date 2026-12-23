@@ -47,3 +47,35 @@ Notes for the code walkthrough, one section per phase.
 
 **Tests.** `tests/fake_upstream.py` imitates both providers, so the full stack runs without keys or cost.
 `tests/test_contract.py` uses the real OpenAI SDK and can also be pointed at the live URL.
+
+## Phase 2: limits, guardrails, cache
+
+**The order of steps** is in `answer_request` in `gateway/app.py`: RPM, redaction, blocked topics, routing, budget
+reservation, cache, provider. `finish` runs after the response: settle the budget, store the answer, log.
+
+**Limits** (`gateway/limits.py`)
+
+- *Why Lua?* Redis runs a script without interruption. With separate "read" and "write" calls, 50 requests could all
+  read "1 slot left" and all take it. `tests/test_limits.py` sends 50 at once and exactly 10 pass.
+- *Why reserve before the call?* The real cost is known only afterwards. We hold an estimate, then replace it with
+  the provider's reported usage. Failed and cached requests settle to 0.
+- *Why whole millionths of a rupee?* Adding decimals such as 0.1 many times drifts. Whole numbers do not.
+- *What if the client leaves mid-stream?* The provider's usage never arrives, so we charge an estimate from the text
+  received and mark it `usage_estimated`.
+- *What if Redis is down?* Requests are allowed, and a warning is logged.
+
+**Guardrails** (`gateway/guardrails.py`)
+
+- `check_output` returns the problem as text, and that text goes into the repair request, so the model knows what to fix.
+- Both calls of a repaired request are charged.
+- The JSON schema is written by the client, so it is untrusted: patterns have a time limit and remote references are
+  not downloaded.
+
+**Cache** (`gateway/cache.py`)
+
+- *Why check words as well as similarity?* Swapping "Delhi" and "Mumbai" scores 0.996. See SPEC section 8.
+- *Why check words first?* It is an indexed query. Computing the embedding for every question made p95 overhead
+  338 ms with 50 requests at once; checking words first made it 9 ms.
+- *Can two users with different phone numbers share an answer?* Yes, safely: both questions became `[PHONE]` before
+  the model saw them, so the answer cannot depend on the number.
+- *What still can go wrong?* An answer that changes with time ("is it raining?") stays cached until its TTL ends.

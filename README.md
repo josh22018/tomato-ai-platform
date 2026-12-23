@@ -1,7 +1,7 @@
 # Tomato AI Platform
 
-An OpenAI-compatible LLM gateway: one API over Groq and Gemini, with routing, retries, fallback and circuit
-breakers. Design: [SPEC.md](SPEC.md). Plan: [PLAN.md](PLAN.md). Code walkthrough: [docs/NOTES.md](docs/NOTES.md).
+An OpenAI-compatible LLM gateway: one API over Groq and Gemini, with routing, retries, fallback, circuit
+breakers, budgets, guardrails and a semantic cache. Design: [SPEC.md](SPEC.md). Plan: [PLAN.md](PLAN.md). Code walkthrough: [docs/NOTES.md](docs/NOTES.md).
 
 ## Setup
 
@@ -35,7 +35,9 @@ uv run pytest            # unit tests; contract tests are skipped
 # Contract tests on the full stack with a fake upstream: no keys, no cost
 docker compose -f docker-compose.yml -f docker-compose.test.yml up -d --build --wait \
   gateway control_plane fake_upstream caddy
-CONTRACT_BASE_URL=http://localhost uv run pytest tests/test_contract.py
+CONTRACT_BASE_URL=http://localhost TEST_REDIS_URL=redis://localhost:56379/1 uv run pytest
+
+uv run python -m scripts.measure_cache   # why the cache checks words as well as similarity
 ```
 
 ## Feature status
@@ -44,13 +46,16 @@ CONTRACT_BASE_URL=http://localhost uv run pytest tests/test_contract.py
 |---|---|
 | M1 Gateway | Built; tested against a fake upstream, not yet against the real providers |
 | M2 Routing and resilience | Built; tested against a fake upstream, not yet against the real providers |
-| M5 Guardrails | PII redaction only |
-| M3, M4, M6, M7, M8, G1, G2, G3 | Not started |
+| M3 Budgets and limits | Built; concurrency tested on real Redis |
+| M4 Semantic cache | Built; tested on real pgvector. The hit-rate chart comes with M7 |
+| M5 Guardrails | Built; JSON repair tested against a fake upstream |
+| M6, M7, M8, G1, G2, G3 | Not started |
 
-Not deployed yet. RPM limits, budgets and blocked topics are stored but **not enforced** until Phase 2.
+Not deployed yet.
 
 ## AI usage log
 
 | Date | Tool | Used for |
 |---|---|---|
 | 23 Dec 2026 | Claude Code (Opus 5.6) | Drafted the spec and plan from my brief; wrote the Phase 1 code, tests and docs for my review |
+| 23 Dec 2026 | Claude Code (Opus 5.6) | Wrote Phase 2: limits, guardrails, cache, their tests, and the cache measurements |
