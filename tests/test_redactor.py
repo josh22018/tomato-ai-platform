@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 
 import pytest
 
@@ -32,6 +33,15 @@ def test_redacts_pii(text, expected):
 )
 def test_leaves_other_numbers_alone(text):
     assert redact_text(text) == text
+
+
+@pytest.mark.parametrize("piece", ["x", "9", "A", "a@", "a.", "9 ", "@a.", "ABCDE1234"])
+def test_large_text_is_redacted_quickly(piece):
+    """A slow pattern would freeze the gateway for every team."""
+    text = piece * (1_000_000 // len(piece))
+    started = time.monotonic()
+    redact_text(text)
+    assert time.monotonic() - started < 3
 
 
 def test_tool_arguments_stay_valid_json():

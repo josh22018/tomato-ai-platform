@@ -6,7 +6,8 @@ import re
 
 # Order matters: "+919876543210" must match PHONE before AADHAAR sees its 12 digits.
 PII_PATTERNS = [
-    ("[EMAIL]", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")),
+    # {1,64} is the longest legal name before the @. An unlimited + would take minutes on 1 MB of text.
+    ("[EMAIL]", re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")),
     ("[PAN]", re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b", re.IGNORECASE)),
     # Optional +91 / 0091 / "91 " / 0 prefix, then 10 digits starting 6-9, spaces or dashes allowed.
     ("[PHONE]", re.compile(r"(?<!\d)(?:(?:\+|00)91[ -]?|91[ -]|0)?[6-9](?:[ -]?\d){9}(?!\d)")),
