@@ -1,0 +1,41 @@
+# How it works
+
+Notes for the code walkthrough, one section per phase.
+
+## Phase 1: gateway, routing, resilience
+
+**Follow one request through the code**
+
+1. `gateway/app.py` `ArrivalTimeMiddleware` notes the arrival time. Overhead is measured from here.
+2. `gateway/auth.py` `authenticate` hashes the key with SHA-256 and finds the team. Results are kept for 10 s.
+3. `gateway/schemas.py` `to_provider_payload` keeps only allowed fields and redacts PII. From here on, no code
+   has the original text.
+4. `gateway/routing.py` `choose_models` returns an ordered list of models. It makes no network calls.
+5. `gateway/dispatcher.py` `_call_with_fallback` walks that list; `_call_with_retry` handles one model.
+6. `gateway/providers/` sends the call and turns every failure into an `ErrorKind`.
+7. `gateway/app.py` returns JSON, or `send_stream` yields server-sent events. Then the request is logged.
+
+**What each failure does**
+
+| Failure | Retry same model? | Next | Counts for breaker? |
+|---|---|---|---|
+| 5xx, cannot connect | once, after a random wait | next provider | yes |
+| Timeout | no, the client already waited | next provider | yes |
+| 429 | only if Retry-After is 1 s or less | next model; this one cools down | no |
+| 401, 403 | no | next provider | no |
+| 404, 413, broken tool call | no | next model | no |
+| Other 400 | no | none, the client gets the 400 | no |
+| Chaos header | no | next provider | no |
+
+**Questions I should expect**
+
+- *Why can't a stream fall back after the first token?* The client already has half an answer, and another model
+  would write a different one. `read_until_first_output` therefore waits for real output before we send the 200.
+- *Why is chaos handled in the dispatcher?* It returns before the breaker code runs, so it cannot affect anyone else.
+- *Why does HALF_OPEN allow one probe?* If the provider is still down, only one user pays for finding out.
+- *Why no locks in the breaker?* asyncio runs one task at a time, and its methods never `await`.
+- *Why one gateway process?* Breaker and latency state live in its memory. More processes would need Redis for that.
+- *Why does the control plane not have provider keys?* It never calls providers, so a bug there cannot leak them.
+
+**Tests.** `tests/fake_upstream.py` imitates both providers, so the full stack runs without keys or cost.
+`tests/test_contract.py` uses the real OpenAI SDK and can also be pointed at the live URL.

@@ -181,16 +181,20 @@ for model in ordered_models:
         call the provider
         success            -> record success, return
         429                -> cool this model down for Retry-After; next model
-        5xx or timeout     -> record breaker failure; back off and retry once,
+        5xx, no connection -> record breaker failure; back off and retry once,
                               then mark the provider failed; next model
-        401, 403, 404      -> our configuration is wrong; mark provider failed; next model
+        timeout            -> record breaker failure; mark the provider failed; next model
+        401, 403           -> our API key is wrong; mark the provider failed; next model
+        404, 413           -> this model is retired or the prompt is too long for it; next model
         other 4xx          -> the client's request is wrong; return it, no fallback
 return 503 all_providers_failed
 ```
 
 - **Backoff** is exponential with full jitter: `sleep(random(0, min(2 s, 0.2 s × 2^attempt)))`.
 - **429s** are retried on the same model only if `Retry-After` is at most 1 s. Otherwise waiting costs more than moving on.
-- **Timeouts:** connect 3 s, first token 10 s, gap between tokens 15 s, non-streaming call 30 s, whole request 45 s.
+- **Timeouts are not retried on the same provider.** The client has already waited up to 20 s, so we fall back at once.
+- **Timeouts:** connect 3 s, first token 10 s, gap between tokens 15 s, non-streaming call 20 s, whole request 45 s
+  (until the first token, for streams).
 
 **Streaming.** We hold back the 200 response until the first chunk that carries content, a tool call or reasoning.
 Before that point, any failure falls back invisibly. After it, the client has partial text that another model
@@ -304,13 +308,15 @@ A response that contains tool calls is not a final answer, so it is not validate
 ## 10. Provider adapters
 
 ```python
-class Provider(Protocol):
+class Provider:
     name: str
-    async def complete(self, request: ChatRequest, model: str) -> ChatResponse: ...
-    def stream(self, request: ChatRequest, model: str) -> AsyncIterator[ChatChunk]: ...
+
+    async def complete(self, payload: dict, model: str) -> dict: ...
+    def stream(self, payload: dict, model: str) -> AsyncGenerator[dict]: ...
 ```
 
-Both providers speak the OpenAI format, so an adapter handles only the differences:
+Payloads and responses are plain OpenAI-shaped dicts. Both providers speak that format, so an adapter handles
+only the differences:
 
 | Provider | Difference | Handling |
 |---|---|---|
@@ -320,7 +326,7 @@ Both providers speak the OpenAI format, so an adapter handles only the differenc
 | Both | Tool history created by one provider may be replayed to the other after a fallback | Remove or fill in provider-specific fields |
 | mock | Fixed latency, fake tokens | Exists only if `MOCK_PROVIDER_ENABLED=true`; never listed by `/api/eval/providers` |
 
-**To verify with real keys at the start of Phase 1**, because I found no clear documentation:
+**Still to verify with real keys** (Phase 1 was built against a fake upstream), because I found no clear documentation:
 
 - Where the thought signature sits in Gemini's OpenAI-format `tool_calls`, and what happens if it is missing.
 - Whether Groq returns streaming usage through `stream_options.include_usage`.
@@ -359,4 +365,6 @@ model. The user never waits for it.
 7. **Config changes, including key revocation, take up to 10 s** to reach the gateway.
 8. **Prompts are shared** across teams. Teams own keys, routes, budgets and cache entries.
 9. **Admin UI** has one login from env and a signed, `SameSite=Strict` session cookie. No roles.
-10. **`USD_TO_INR` defaults to 90.** This is a placeholder; set it to the current rate before submission.
+10. **Only known request fields are forwarded** (an allowlist in `gateway/schemas.py`). Unknown fields are dropped.
+11. **Reasoning effort defaults to `low`** on models that reason, to limit latency and cost. Clients can override it.
+12. **`USD_TO_INR` defaults to 90.** This is a placeholder; set it to the current rate before submission.
