@@ -1,0 +1,61 @@
+"""Turns `Authorization: Bearer <key>` into a team and its routes."""
+
+import time
+from dataclasses import dataclass
+
+from fastapi import Header
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from gateway.routing import RoutePolicy
+from shared.database import open_session
+from shared.errors import ApiError
+from shared.tables import ApiKey, Team
+from shared.teams import hash_api_key
+
+CACHE_SECONDS = 10  # a revoked key or changed policy takes effect within this time
+
+
+@dataclass(frozen=True)
+class TeamContext:
+    team_id: int
+    team_name: str
+    routes: dict[str, RoutePolicy]
+
+
+_cache: dict[str, tuple[float, TeamContext]] = {}  # key hash -> (expires at, team)
+
+
+async def authenticate(authorization: str = Header(default="")) -> TeamContext:
+    scheme, _, api_key = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not api_key.strip():
+        raise invalid_key("Missing API key. Send 'Authorization: Bearer <key>'.")
+
+    key_hash = hash_api_key(api_key.strip())
+    expires_at, team = _cache.get(key_hash, (0.0, None))
+    if team is None or time.monotonic() > expires_at:
+        _cache.pop(key_hash, None)
+        team = await load_team(key_hash)
+        if team is None:
+            raise invalid_key("Invalid API key.")
+        _cache[key_hash] = (time.monotonic() + CACHE_SECONDS, team)
+    return team
+
+
+async def load_team(key_hash: str) -> TeamContext | None:
+    query = (
+        select(Team)
+        .join(ApiKey, ApiKey.team_id == Team.id)
+        .where(ApiKey.key_hash == key_hash, ApiKey.revoked_at.is_(None))
+        .options(selectinload(Team.routes))
+    )
+    async with open_session() as session:
+        team = await session.scalar(query)
+    if team is None:
+        return None
+    routes = {route.name: RoutePolicy(route.name, route.strategy, route.models) for route in team.routes}
+    return TeamContext(team.id, team.name, routes)
+
+
+def invalid_key(message: str) -> ApiError:
+    return ApiError(401, message, "authentication_error", "invalid_api_key")
