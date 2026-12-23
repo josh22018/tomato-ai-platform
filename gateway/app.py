@@ -1,5 +1,6 @@
 """The gateway: POST /v1/chat/completions."""
 
+import gc
 import json
 import logging
 import time
@@ -94,6 +95,10 @@ async def lifespan(app: FastAPI):
         app.state.prompts = PromptStore()
         app.state.traces = TraceSender(redis)
         app.state.traces.start()
+        # The garbage collector pauses every open stream while it runs. Freezing what was loaded at
+        # startup means that it only scans objects from requests: pauses fell from about 100 ms.
+        gc.collect()
+        gc.freeze()
         yield
         await wait_for_background_work()
         await app.state.traces.stop()

@@ -1,5 +1,6 @@
 """Turns `Authorization: Bearer <key>` into a team and its routes."""
 
+import asyncio
 import time
 from dataclasses import dataclass
 
@@ -35,6 +36,7 @@ class TeamContext:
 
 # key hash -> (expires at, team). The team is None for an invalid key, so repeats skip the database.
 _cache: dict[str, tuple[float, TeamContext | None]] = {}
+_loading: dict[str, asyncio.Task] = {}  # lookups that are running now
 
 
 async def authenticate(authorization: str = Header(default="")) -> TeamContext:
@@ -45,11 +47,27 @@ async def authenticate(authorization: str = Header(default="")) -> TeamContext:
     key_hash = hash_api_key(api_key.strip())
     expires_at, team = _cache.get(key_hash, (0.0, None))
     if time.monotonic() > expires_at:
-        team = await load_team(key_hash)
-        remember(key_hash, team)
+        team = await load_team_once(key_hash)
     if team is None:
         raise invalid_key("Invalid API key.")
     return team
+
+
+async def load_team_once(key_hash: str) -> TeamContext | None:
+    """If 50 requests with the same key arrive together, one reads the database and 49 wait for it."""
+    if key_hash not in _loading:
+
+        async def load() -> TeamContext | None:
+            try:
+                team = await load_team(key_hash)
+                remember(key_hash, team)
+                return team
+            finally:
+                del _loading[key_hash]
+
+        _loading[key_hash] = asyncio.create_task(load())
+    # shield: if one of the waiting requests is cancelled, the others still get their answer.
+    return await asyncio.shield(_loading[key_hash])
 
 
 def remember(key_hash: str, team: TeamContext | None) -> None:

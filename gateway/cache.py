@@ -95,15 +95,20 @@ class SemanticCache:
                 CacheEntry.model.in_(MODELS),
                 CacheEntry.expires_at > datetime.now(UTC),
             )
+            .order_by((CacheEntry.question == key.question).desc())  # the identical question first
             .limit(1)
         )
         try:
             async with open_session() as session:
-                # Most questions stop here, which saves the slow part: the embedding.
-                if await session.scalar(possible_hits) is None:
-                    return None
+                entry = await session.scalar(possible_hits)
+            # Most questions stop here, which saves the slow part: the embedding.
+            if entry is None:
+                return None
+            if entry.question == key.question:  # identical text, so the similarity is 1
+                return CachedAnswer(entry.answer, entry.model)
+
             distance = CacheEntry.embedding.cosine_distance(await self.embed(key.question))
-            closest = possible_hits.where(distance <= 1 - threshold).order_by(distance)
+            closest = possible_hits.where(distance <= 1 - threshold).order_by(None).order_by(distance)
             async with open_session() as session:
                 entry = await session.scalar(closest)
         except (SQLAlchemyError, OSError) as error:

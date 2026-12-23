@@ -19,7 +19,7 @@ dependencies = [
     "redis>=8.2.1",
     "regex>=2026.12.19",
     "sqlalchemy[asyncio]>=2",
-    "uvicorn",
+    "uvicorn[standard]",
 ]
 
 [dependency-groups]

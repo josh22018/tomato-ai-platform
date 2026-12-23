@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from gateway import auth
@@ -15,6 +17,7 @@ def lookups(monkeypatch):
 
     async def fake_load_team(key_hash):
         made.append(key_hash)
+        await asyncio.sleep(0)  # like a real query, let other requests run
         return TEAM if key_hash == auth.hash_api_key("good") else None
 
     monkeypatch.setattr(auth, "load_team", fake_load_team)
@@ -33,6 +36,12 @@ async def test_invalid_key_is_looked_up_once_and_always_rejected(lookups):
         with pytest.raises(ApiError) as raised:
             await authenticate("Bearer bad")
         assert raised.value.status_code == 401
+    assert len(lookups) == 1
+
+
+async def test_a_burst_with_one_key_reads_the_database_once(lookups):
+    teams = await asyncio.gather(*[authenticate("Bearer good") for _ in range(50)])
+    assert teams == [TEAM] * 50
     assert len(lookups) == 1
 
 

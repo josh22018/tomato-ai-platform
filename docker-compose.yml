@@ -44,7 +44,7 @@ services:
 
   gateway: # one process on purpose: breaker and latency state live in its memory
     <<: *python-service
-    command: uvicorn gateway.app:app --host 0.0.0.0 --port 8000
+    command: uvicorn gateway.app:app --host 0.0.0.0 --port 8000 --no-access-log
     healthcheck:
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://localhost:8000/healthz')"]
       interval: 5s

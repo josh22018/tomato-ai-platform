@@ -15,6 +15,7 @@ services:
       GROQ_BASE_URL: http://fake_upstream:9000/groq
       GEMINI_API_KEY: fake
       GEMINI_BASE_URL: http://fake_upstream:9000/gemini
+      MOCK_PROVIDER_ENABLED: "true" # for the load test
 
   control_plane:
     environment:
