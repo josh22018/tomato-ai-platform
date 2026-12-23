@@ -34,8 +34,11 @@ services:
   migrate: # runs once, then exits
     <<: *python-service
     restart: "no"
-    command: alembic upgrade head
-    environment: *database-url
+    command: sh -c "alembic upgrade head && python -m shared.seed"
+    environment:
+      <<: *database-url
+      AGENT_API_KEY: ${AGENT_API_KEY:?set it in .env}
+      EVAL_RUNNER_API_KEY: ${EVAL_RUNNER_API_KEY:?set it in .env}
     depends_on:
       postgres: { condition: service_healthy }
 
@@ -71,6 +74,36 @@ services:
       <<: *database-url
       ENABLED_PROVIDERS: ${ENABLED_PROVIDERS:-groq,gemini}
       EVAL_HOOKS_ENABLED: ${EVAL_HOOKS_ENABLED:-false}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set it in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?set it in .env}
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker: # stores traces and runs evals
+    <<: *python-service
+    command: python -m worker.main
+    environment:
+      <<: *database-url
+      REDIS_URL: redis://redis:6379/0
+      GATEWAY_URL: http://gateway:8000/v1
+      EVAL_RUNNER_API_KEY: ${EVAL_RUNNER_API_KEY:?set it in .env}
+    depends_on:
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
+  agent: # an ordinary client of the gateway, with its own key
+    <<: *python-service
+    command: uvicorn agent.app:app --host 0.0.0.0 --port 8002
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://localhost:8002/agent/healthz')"]
+      interval: 5s
+      start_period: 30s
+      start_interval: 1s
+    environment:
+      <<: *database-url
+      GATEWAY_URL: http://gateway:8000/v1
+      AGENT_API_KEY: ${AGENT_API_KEY:?set it in .env}
     depends_on:
       migrate: { condition: service_completed_successfully }
 

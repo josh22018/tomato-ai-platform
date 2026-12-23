@@ -16,6 +16,16 @@
 			lb_try_duration 15s
 		}
 	}
+	handle /admin* {
+		reverse_proxy control_plane:8001 {
+			lb_try_duration 15s
+		}
+	}
+	handle /agent* {
+		reverse_proxy agent:8002 {
+			lb_try_duration 15s
+		}
+	}
 	# Errors that Caddy itself produces, in the same shape as the gateway's.
 	handle_errors 413 {
 		header Content-Type application/json
@@ -26,6 +36,6 @@
 		respond `{"error": {"message": "The gateway is unavailable. Please retry shortly.", "type": "api_error", "code": "gateway_unavailable"}}` {err.status_code}
 	}
 	handle {
-		respond "Tomato AI Platform. API: POST /v1/chat/completions" 200
+		respond "Tomato AI Platform. API: POST /v1/chat/completions. Pages: /admin and /agent" 200
 	}
 }

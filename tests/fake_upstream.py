@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
@@ -10,13 +11,30 @@ app = FastAPI()
 USAGE = {"prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15}
 
 
+def next_tool_call(body: dict) -> dict | None:
+    """Calls each tool once, in order, and stops when a tool says that the order is not eligible."""
+    tools, last_message = body.get("tools") or [], body["messages"][-1]
+    done = sum(message["role"] == "tool" for message in body["messages"])
+    if done >= len(tools) or '"eligible": false' in str(last_message["content"]):
+        return None
+    text = " ".join(str(message.get("content")) for message in body["messages"])
+    order_ids = re.findall(r"ORD-\d+", text) or ["ORD-1001"]
+    arguments = {"order_id": order_ids[-1]}
+    name = tools[done]["function"]["name"]
+    if name == "issue_refund":
+        arguments["reason"] = "test"
+    return {
+        "id": f"call_{done}",
+        "type": "function",
+        "function": {"name": name, "arguments": json.dumps(arguments)},
+    }
+
+
 @app.post("/{provider}/chat/completions")
 async def chat(provider: str, request: Request):
     body = await request.json()
-    wants_tool = bool(body.get("tools")) and body["messages"][-1]["role"] != "tool"
-    if wants_tool:
-        name = body["tools"][0]["function"]["name"]
-        call = {"id": "call_1", "type": "function", "function": {"name": name, "arguments": "{}"}}
+    call = next_tool_call(body)
+    if call:
         output, finish_reason = {"tool_calls": [call]}, "tool_calls"
     else:
         # Echo the last message, so tests can see exactly what reached the provider.
@@ -33,7 +51,7 @@ async def chat(provider: str, request: Request):
         choice = {"index": 0, "message": message, "finish_reason": finish_reason}
         return {"choices": [choice], "usage": USAGE}
 
-    if wants_tool:
+    if call:
         output = {"tool_calls": [{"index": 0, **call}]}
     chunks = [
         {"choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]},
