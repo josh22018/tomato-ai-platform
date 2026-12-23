@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ team.name }}{% endblock %}
+{% block content %}
+<h1>{{ team.name }}</h1>
+<p class="muted">Spent this month: {{ (spend.cost_inr if spend else 0)|rupees }} of {{ team.budget_inr|rupees }}. Changes reach the gateway within 10 seconds.</p>
+
+<form method="post" class="card stack">
+  <h2>Limits, guardrails and cache</h2>
+  <div class="fields">
+    <label>Requests per minute, per key <input type="number" name="rpm_limit" value="{{ team.rpm_limit }}" min="0" required></label>
+    <label>Monthly budget (₹) <input type="number" name="budget_inr" value="{{ team.budget_inr }}" min="0" step="0.0001" required></label>
+    <label>Monthly token budget <input type="number" name="budget_tokens" value="{{ team.budget_tokens }}" min="0" required></label>
+    <label>Blocked topics, separated by commas <input name="blocked_topics" value="{{ team.blocked_topics|join(', ') }}"></label>
+    <label>Cache similarity threshold <input type="number" name="cache_threshold" value="{{ team.cache_threshold }}" min="0.5" max="1" step="0.01" required></label>
+    <label>Cache lifetime (seconds) <input type="number" name="cache_ttl_seconds" value="{{ team.cache_ttl_seconds }}" min="1" required></label>
+    <label>Cache up to temperature <input type="number" name="cache_max_temperature" value="{{ team.cache_max_temperature }}" min="0" max="2" step="0.1" required></label>
+    <label class="check"><input type="checkbox" name="cache_enabled" value="true" {% if team.cache_enabled %}checked{% endif %}> Use the semantic cache</label>
+  </div>
+  <button>Save</button>
+</form>
+
+<section class="card">
+  <div class="title-row"><h2>API keys</h2>
+    <form method="post" action="/admin/teams/{{ team.id }}/keys"><button>Create key</button></form></div>
+  <table>
+    <tr><th>Key</th><th>Created (IST)</th><th>State</th><th></th></tr>
+    {% for key in keys %}
+    <tr><td><code>{{ key.key_prefix }}…</code></td><td>{{ key.created_at|time }}</td>
+      {% if key.revoked_at %}<td class="bad">✗ revoked</td><td></td>
+      {% else %}<td class="good">✓ active</td>
+      <td class="num"><form method="post" action="/admin/teams/{{ team.id }}/keys/{{ key.id }}/revoke"><button class="quiet">Revoke</button></form></td>{% endif %}</tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% macro policy_fields(route) %}
+  <label>Strategy <select name="strategy">{% for strategy in strategies %}<option {% if route and route.strategy == strategy %}selected{% endif %}>{{ strategy }}</option>{% endfor %}</select></label>
+  <div>{% for model in models %}<label class="check"><input type="checkbox" name="models" value="{{ model }}" {% if not route or model in route.models %}checked{% endif %}> {{ model }}</label>{% endfor %}</div>
+{% endmacro %}
+
+<section class="card">
+  <h2>Routing policies</h2>
+  <p class="muted">Send a route's name as <code>model</code> to use it. Any unknown model name uses <code>default</code>.</p>
+  <div class="columns">
+    {% for route in routes %}
+    <div class="stack">
+      <form method="post" action="/admin/teams/{{ team.id }}/routes" class="stack">
+        <h3>{{ route.name }}</h3>
+        <input type="hidden" name="name" value="{{ route.name }}">
+        {{ policy_fields(route) }}
+        <button>Save {{ route.name }}</button>
+      </form>
+      {% if route.name != "default" %}<form method="post" action="/admin/teams/{{ team.id }}/routes/{{ route.name }}/delete"><button class="quiet">Delete {{ route.name }}</button></form>{% endif %}
+    </div>
+    {% endfor %}
+    <form method="post" action="/admin/teams/{{ team.id }}/routes" class="stack">
+      <h3>New route</h3>
+      <label>Name <input name="name" required pattern="[a-z0-9\-]{1,40}" placeholder="chat-support"></label>
+      {{ policy_fields(none) }}
+      <button>Add route</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}New key{% endblock %}
+{% block content %}
+<h1>New API key</h1>
+<section class="card">
+  <p>Copy it now. We store only a hash, so it cannot be shown again.</p>
+  <pre>{{ api_key }}</pre>
+  <a href="/admin/teams/{{ team_id }}">I have copied it</a>
+</section>
+{% endblock %}

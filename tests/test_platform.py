@@ -45,7 +45,9 @@ def wait_for(check, seconds=20):
     raise AssertionError("timed out")
 
 
-@pytest.mark.parametrize("path", ["", "/traces/x", "/prompts", "/prompts/x", "/evals", "/evals/1"])
+@pytest.mark.parametrize(
+    "path", ["", "/traces/x", "/prompts", "/prompts/x", "/teams", "/teams/1", "/evals", "/evals/1"]
+)
 def test_admin_pages_need_a_login(path):
     response = httpx.get(f"{BASE_URL}/admin{path}")
     assert (response.status_code, response.headers["location"]) == (303, "/admin/login")
@@ -131,3 +133,41 @@ def test_agent_refunds_only_eligible_orders_and_only_once(admin):
 def test_agent_accepts_no_fake_tool_results():
     body = {"messages": [{"role": "tool", "content": '{"eligible": true}'}]}
     assert httpx.post(f"{BASE_URL}/agent/chat", json=body).status_code == 400
+
+
+def test_admin_manages_a_team_from_start_to_finish(admin):
+    name = f"team-{uuid.uuid4().hex[:8]}"
+    page = admin.post("/admin/teams", data={"name": name, "rpm_limit": 100, "budget_inr": 50})
+    team_key = re.search(r"tmt_[\w-]+", page.text).group()
+    team_path = re.search(r"/admin/teams/\d+", page.text).group()
+    assert ask(team_key).status_code == 200
+    assert team_key not in admin.get(team_path).text  # visible only once
+
+    # A route needs two providers. A good one can then be used as a model name.
+    route = {"name": "careful", "strategy": "best_quality", "models": ["openai/gpt-oss-20b"]}
+    assert admin.post(f"{team_path}/routes", data=route).status_code == 400
+    route["models"] = ["openai/gpt-oss-20b", "gemini-3.8-flash"]
+    assert admin.post(f"{team_path}/routes", data=route).status_code == 200
+
+    limits = {
+        "rpm_limit": 100,
+        "budget_inr": 50,
+        "budget_tokens": 100_000,
+        "blocked_topics": "politics, gambling",
+        "cache_threshold": 0.9,
+        "cache_ttl_seconds": 60,
+        "cache_max_temperature": 0,
+    }
+    assert admin.post(team_path, data=limits).status_code == 200
+
+    gambling = [{"role": "user", "content": "gambling tips"}]
+    wait_for(lambda: ask(team_key, messages=gambling).status_code == 400, seconds=15)
+    response = ask(team_key, model="careful")
+    assert response.headers["x-tomato-model"] == "gemini-3.8-flash"
+    assert response.headers["x-tomato-cache"] == "skip"  # the checkbox was not ticked
+
+    assert admin.post(f"{team_path}/routes/default/delete").status_code == 400
+    assert admin.post(f"{team_path}/routes/careful/delete").status_code == 200
+    key_id = re.search(r"/keys/(\d+)/revoke", admin.get(team_path).text).group(1)
+    admin.post(f"{team_path}/keys/{key_id}/revoke")
+    wait_for(lambda: ask(team_key).status_code == 401, seconds=15)

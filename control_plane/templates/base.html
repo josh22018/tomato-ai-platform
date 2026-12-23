@@ -15,6 +15,7 @@
     <nav>
       {% set path = request.url.path %}
       <a href="/admin" {% if path == "/admin" or "/traces" in path %}aria-current="page"{% endif %}>Dashboard</a>
+      <a href="/admin/teams" {% if "/teams" in path %}aria-current="page"{% endif %}>Teams</a>
       <a href="/admin/prompts" {% if "/prompts" in path %}aria-current="page"{% endif %}>Prompts</a>
       <a href="/admin/evals" {% if "/evals" in path %}aria-current="page"{% endif %}>Evals</a>
       <a href="/agent">Refund agent</a>

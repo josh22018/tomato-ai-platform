@@ -75,3 +75,6 @@ textarea, pre { font-family: ui-monospace, monospace; font-size: 13px; }
 pre { white-space: pre-wrap; margin: 0 0 8px; }
 button { padding: 8px 14px; font: inherit; color: var(--page); background: var(--text); border: 0; border-radius: 6px; cursor: pointer; }
 button.quiet { color: var(--muted); background: none; }
+h3 { font-size: 15px; margin: 0; }
+label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+label.check input { width: auto; }

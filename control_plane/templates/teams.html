@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Teams{% endblock %}
+{% block content %}
+<div class="title-row"><h1>Teams</h1>
+  {% if show_eval %}<a href="/admin/teams">Hide eval teams</a>{% else %}<a href="/admin/teams?show_eval=true">Show eval teams</a>{% endif %}
+</div>
+<section class="card scroll">
+  <table>
+    <tr><th>Team</th><th class="num">Spent this month</th><th class="num">Budget</th><th class="num">Tokens</th><th class="num">Token budget</th><th class="num">Requests/min per key</th></tr>
+    {% for team in teams %}{% set used = spend.get(team.id) %}
+    <tr><td><a href="/admin/teams/{{ team.id }}">{{ team.name }}</a></td>
+      <td class="num">{{ (used.cost_inr if used else 0)|rupees }}</td><td class="num">{{ team.budget_inr|rupees }}</td>
+      <td class="num">{{ "{:,}".format(used.tokens if used else 0) }}</td><td class="num">{{ "{:,}".format(team.budget_tokens) }}</td>
+      <td class="num">{{ team.rpm_limit }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+<form method="post" class="card stack">
+  <h2>New team</h2>
+  <div class="fields">
+    <label>Name <input name="name" required maxlength="60" placeholder="search"></label>
+    <label>Requests per minute, per key <input type="number" name="rpm_limit" value="60" min="0" required></label>
+    <label>Monthly budget (₹) <input type="number" name="budget_inr" value="1000" min="0" step="0.01" required></label>
+  </div>
+  <button>Create team and first key</button>
+</form>
+{% endblock %}
