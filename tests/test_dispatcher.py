@@ -73,6 +73,21 @@ async def test_everything_failing_gives_503():
     assert (raised.value.status_code, raised.value.code) == (503, "all_providers_failed")
 
 
+async def test_waits_briefly_when_every_model_is_rate_limited():
+    dispatcher, _, gemini = build([error(ErrorKind.RATE_LIMITED, retry_after=1.1)] * 2)
+    gemini.errors = [error(ErrorKind.RATE_LIMITED, retry_after=30)]
+    assert await run(dispatcher) == (GROQ_SMALL, ["rate_limited"] * 3 + ["ok"])
+
+
+async def test_long_cooldown_gives_503_with_the_real_wait():
+    dispatcher, groq, _ = build([error(ErrorKind.RATE_LIMITED, retry_after=30)] * 2)
+    with pytest.raises(ApiError) as raised:
+        await run(dispatcher, chaos="gemini")
+    assert raised.value.status_code == 503
+    assert raised.value.headers["Retry-After"] == "30"
+    assert len(groq.calls) == 2
+
+
 async def test_open_breaker_skips_the_provider():
     dispatcher, groq, _ = build([error(ErrorKind.UNAVAILABLE)] * 99)
     for _ in range(3):

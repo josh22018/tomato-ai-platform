@@ -1,12 +1,13 @@
 """Calls models in order until one succeeds: retries, fallback, breaker, cooldowns and chaos."""
 
 import asyncio
+import math
 import random
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
 
-from gateway.breaker import CircuitBreaker
+from gateway.breaker import Admission, CircuitBreaker
 from gateway.providers.base import ErrorKind, Provider, ProviderError
 from gateway.routing import LatencyTracker
 from shared.errors import ApiError
@@ -22,6 +23,8 @@ BACKOFF_MAX_SECONDS = 2.0
 RETRY_SAME_MODEL_SECONDS = 1.0  # wait for a 429 only if Retry-After is this short
 DEFAULT_COOLDOWN_SECONDS = 10.0
 MAX_COOLDOWN_SECONDS = 60.0
+MAX_WAIT_FOR_COOLDOWN_SECONDS = 5.0  # longest we hold a request when every model is rate limited
+DEFAULT_RETRY_AFTER_SECONDS = 5
 
 
 @dataclass
@@ -77,51 +80,86 @@ class Dispatcher:
         chaos_provider: str | None,
         attempts: list[Attempt],
     ) -> tuple:
-        failed_providers = set()
+        failed_providers: set[str] = set()
         try:
             async with asyncio.timeout(REQUEST_DEADLINE_SECONDS):
-                for model in models:
-                    provider = self.providers[MODELS[model].provider]
-                    if provider.name in failed_providers:
-                        continue
-                    if provider.name == chaos_provider:
-                        # Simulated outage. The breaker is not told, so other requests are unaffected.
-                        attempts.append(Attempt(provider.name, model, "chaos"))
-                        failed_providers.add(provider.name)
-                        continue
-                    if time.monotonic() < self.cooldown_until.get(model, 0):
-                        attempts.append(Attempt(provider.name, model, "cooling_down"))
-                        continue
-
-                    try:
-                        return model, await self._call_with_retry(call, provider, model, streaming, attempts)
-                    except ProviderError as error:
-                        if error.kind == ErrorKind.BAD_REQUEST:
-                            raise ApiError(
-                                400, error.message, "invalid_request_error", "invalid_request"
-                            ) from error
-                        if error.kind == ErrorKind.RATE_LIMITED:
-                            wait = min(error.retry_after or DEFAULT_COOLDOWN_SECONDS, MAX_COOLDOWN_SECONDS)
-                            self.cooldown_until[model] = time.monotonic() + wait
-                        elif error.kind != ErrorKind.MODEL_REJECTED:
-                            failed_providers.add(provider.name)
+                answer = await self._try_each_model(
+                    call, models, streaming, chaos_provider, attempts, failed_providers
+                )
+                if answer is None:
+                    # If a rate-limited model will be ready soon, one short wait beats an error.
+                    wait = self._seconds_until_ready(models, failed_providers)
+                    if wait is not None and wait <= MAX_WAIT_FOR_COOLDOWN_SECONDS:
+                        await asyncio.sleep(wait)
+                        answer = await self._try_each_model(
+                            call, models, streaming, chaos_provider, attempts, failed_providers
+                        )
+                if answer is not None:
+                    return answer
         except TimeoutError:
             attempts.append(Attempt("-", "-", "request_deadline"))
 
+        wait = self._seconds_until_ready(models, failed_providers)
         raise ApiError(
             503,
             "All LLM providers failed or are unavailable. Please retry shortly.",
             "api_error",
             "all_providers_failed",
-            headers={"Retry-After": "5"},
+            headers={"Retry-After": str(math.ceil(wait or DEFAULT_RETRY_AFTER_SECONDS))},
         )
+
+    async def _try_each_model(
+        self,
+        call: Callable[[Provider, str], Awaitable],
+        models: list[str],
+        streaming: bool,
+        chaos_provider: str | None,
+        attempts: list[Attempt],
+        failed_providers: set[str],
+    ) -> tuple | None:
+        """One pass over the models. Returns (model, result), or None if none could answer."""
+        for model in models:
+            provider = self.providers[MODELS[model].provider]
+            if provider.name in failed_providers:
+                continue
+            if provider.name == chaos_provider:
+                # Simulated outage. The breaker is not told, so other requests are unaffected.
+                attempts.append(Attempt(provider.name, model, "chaos"))
+                failed_providers.add(provider.name)
+                continue
+            if time.monotonic() < self.cooldown_until.get(model, 0):
+                attempts.append(Attempt(provider.name, model, "cooling_down"))
+                continue
+
+            try:
+                return model, await self._call_with_retry(call, provider, model, streaming, attempts)
+            except ProviderError as error:
+                if error.kind == ErrorKind.BAD_REQUEST:
+                    raise ApiError(400, error.message, "invalid_request_error", "invalid_request") from error
+                if error.kind == ErrorKind.RATE_LIMITED:
+                    wait = min(error.retry_after or DEFAULT_COOLDOWN_SECONDS, MAX_COOLDOWN_SECONDS)
+                    self.cooldown_until[model] = time.monotonic() + wait
+                elif error.kind != ErrorKind.MODEL_REJECTED:
+                    failed_providers.add(provider.name)
+        return None
+
+    def _seconds_until_ready(self, models: list[str], failed_providers: set[str]) -> float | None:
+        """Time until the first rate-limited model may be used again, or None if there is none."""
+        now = time.monotonic()
+        waits = [
+            self.cooldown_until[model] - now
+            for model in models
+            if self.cooldown_until.get(model, 0) > now and MODELS[model].provider not in failed_providers
+        ]
+        return min(waits, default=None)
 
     async def _call_with_retry(
         self, call, provider: Provider, model: str, streaming: bool, attempts: list[Attempt]
     ):
         breaker = self.breakers[provider.name]
         for attempt_number in range(1, MAX_ATTEMPTS_PER_MODEL + 1):
-            if not breaker.allow_request():
+            admission = breaker.admit()
+            if admission == Admission.REJECTED:
                 attempts.append(Attempt(provider.name, model, "breaker_open"))
                 raise ProviderError(ErrorKind.UNAVAILABLE, f"{provider.name}: circuit breaker is open")
 
@@ -131,17 +169,17 @@ class Dispatcher:
             except ProviderError as error:
                 attempts.append(Attempt(provider.name, model, error.kind.value, milliseconds_since(started)))
                 if error.kind in (ErrorKind.UNAVAILABLE, ErrorKind.TIMEOUT):
-                    breaker.record_failure()
+                    breaker.record_failure(admission)
                 wait = seconds_before_retry(error, attempt_number)
                 if wait is None:
                     raise
             else:
-                breaker.record_success()
+                breaker.record_success(admission)
                 self.latencies.record(model, streaming, time.monotonic() - started)
                 attempts.append(Attempt(provider.name, model, "ok", milliseconds_since(started)))
                 return result
             finally:
-                breaker.release_probe()
+                breaker.release(admission)
 
             await asyncio.sleep(wait)
 

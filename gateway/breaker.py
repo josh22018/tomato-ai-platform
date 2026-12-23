@@ -5,10 +5,17 @@ No locks are needed: asyncio runs one task at a time, and no method here awaits.
 
 import time
 from collections import deque
+from enum import Enum
 
 CLOSED = "CLOSED"  # normal
 OPEN = "OPEN"  # failing: all requests skip this provider
 HALF_OPEN = "HALF_OPEN"  # cooldown over: one probe request is allowed through
+
+
+class Admission(Enum):
+    NORMAL = "normal"
+    PROBE = "probe"  # the one request that tests a provider after its cooldown
+    REJECTED = "rejected"
 
 
 class CircuitBreaker:
@@ -22,27 +29,27 @@ class CircuitBreaker:
         self.opened_at = 0.0
         self.probe_in_flight = False
 
-    def allow_request(self) -> bool:
+    def admit(self) -> Admission:
+        """Ask before every call. Pass the answer back to the methods below when the call ends."""
         if self.state == OPEN and self.clock() - self.opened_at >= self.cooldown_seconds:
             self.state = HALF_OPEN
-            self.probe_in_flight = False
 
         if self.state == CLOSED:
-            return True
+            return Admission.NORMAL
         if self.state == HALF_OPEN and not self.probe_in_flight:
             self.probe_in_flight = True
-            return True
-        return False
+            return Admission.PROBE
+        return Admission.REJECTED
 
-    def record_success(self) -> None:
-        # Ignored while OPEN: it is an old request finishing, not a probe.
-        if self.state == HALF_OPEN:
+    def record_success(self, admission: Admission) -> None:
+        # Only the probe can close the breaker. Any other success is an old request finishing late.
+        if admission == Admission.PROBE:
             self.state = CLOSED
             self.failure_times.clear()
 
-    def record_failure(self) -> None:
+    def record_failure(self, admission: Admission) -> None:
         now = self.clock()
-        if self.state == HALF_OPEN:
+        if admission == Admission.PROBE:
             self._open(now)
         elif self.state == CLOSED:
             self.failure_times.append(now)
@@ -51,9 +58,10 @@ class CircuitBreaker:
             if len(self.failure_times) >= self.failure_threshold:
                 self._open(now)
 
-    def release_probe(self) -> None:
-        """Called after every request, so a cancelled probe cannot block the provider forever."""
-        self.probe_in_flight = False
+    def release(self, admission: Admission) -> None:
+        """Called after every call, even a cancelled one, so a lost probe cannot block the provider."""
+        if admission == Admission.PROBE:
+            self.probe_in_flight = False
 
     def _open(self, now: float) -> None:
         self.state = OPEN

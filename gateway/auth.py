@@ -14,6 +14,7 @@ from shared.tables import ApiKey, Team
 from shared.teams import hash_api_key
 
 CACHE_SECONDS = 10  # a revoked key or changed policy takes effect within this time
+CACHE_MAX_KEYS = 10_000
 
 
 @dataclass(frozen=True)
@@ -23,7 +24,8 @@ class TeamContext:
     routes: dict[str, RoutePolicy]
 
 
-_cache: dict[str, tuple[float, TeamContext]] = {}  # key hash -> (expires at, team)
+# key hash -> (expires at, team). The team is None for an invalid key, so repeats skip the database.
+_cache: dict[str, tuple[float, TeamContext | None]] = {}
 
 
 async def authenticate(authorization: str = Header(default="")) -> TeamContext:
@@ -33,13 +35,20 @@ async def authenticate(authorization: str = Header(default="")) -> TeamContext:
 
     key_hash = hash_api_key(api_key.strip())
     expires_at, team = _cache.get(key_hash, (0.0, None))
-    if team is None or time.monotonic() > expires_at:
-        _cache.pop(key_hash, None)
+    if time.monotonic() > expires_at:
         team = await load_team(key_hash)
-        if team is None:
-            raise invalid_key("Invalid API key.")
-        _cache[key_hash] = (time.monotonic() + CACHE_SECONDS, team)
+        remember(key_hash, team)
+    if team is None:
+        raise invalid_key("Invalid API key.")
     return team
+
+
+def remember(key_hash: str, team: TeamContext | None) -> None:
+    _cache.pop(key_hash, None)  # so that re-adding it moves it to the end
+    if len(_cache) >= CACHE_MAX_KEYS:
+        oldest = next(iter(_cache))  # a dict keeps insertion order
+        del _cache[oldest]
+    _cache[key_hash] = (time.monotonic() + CACHE_SECONDS, team)
 
 
 async def load_team(key_hash: str) -> TeamContext | None:

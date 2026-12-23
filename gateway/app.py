@@ -12,6 +12,7 @@ from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from gateway.auth import TeamContext, authenticate
+from gateway.breaker import Admission
 from gateway.dispatcher import Attempt, Dispatcher, StartedStream
 from gateway.providers.base import Provider, ProviderError
 from gateway.providers.gemini import GeminiProvider
@@ -175,7 +176,7 @@ async def send_stream(
         yield "data: [DONE]\n\n"
     except ProviderError as error:
         logger.warning("stream failed after the first token: %s", error.message)
-        dispatcher.breakers[MODELS[record.model].provider].record_failure()
+        dispatcher.breakers[MODELS[record.model].provider].record_failure(Admission.NORMAL)
         record.status = "stream_interrupted"
         message = "The provider failed while streaming. The answer is incomplete."
         yield to_event(ApiError(502, message, "api_error", "stream_interrupted").body())
