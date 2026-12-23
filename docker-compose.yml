@@ -1,0 +1,68 @@
+# Settings shared by all of our Python services.
+x-python-service: &python-service
+  build: .
+  image: tomato-platform
+  restart: unless-stopped
+
+x-database-url: &database-url
+  DATABASE_URL: postgresql+asyncpg://tomato:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/tomato
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tomato
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      POSTGRES_DB: tomato
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U tomato -h 127.0.0.1]
+      interval: 3s
+      retries: 20
+
+  migrate: # runs once, then exits
+    <<: *python-service
+    restart: "no"
+    command: alembic upgrade head
+    environment: *database-url
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  gateway: # one process on purpose: breaker and latency state live in its memory
+    <<: *python-service
+    command: uvicorn gateway.app:app --host 0.0.0.0 --port 8000
+    environment:
+      <<: *database-url
+      ENABLED_PROVIDERS: ${ENABLED_PROVIDERS:-groq,gemini}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      USD_TO_INR: ${USD_TO_INR:-90}
+      MOCK_PROVIDER_ENABLED: ${MOCK_PROVIDER_ENABLED:-false}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  control_plane: # never receives the provider keys
+    <<: *python-service
+    command: uvicorn control_plane.app:app --host 0.0.0.0 --port 8001
+    environment:
+      <<: *database-url
+      ENABLED_PROVIDERS: ${ENABLED_PROVIDERS:-groq,gemini}
+      EVAL_HOOKS_ENABLED: ${EVAL_HOOKS_ENABLED:-false}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # keeps the HTTPS certificates
+    depends_on: [gateway, control_plane]
+
+volumes:
+  postgres_data:
+  caddy_data:

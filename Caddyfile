@@ -1,0 +1,16 @@
+{$SITE_ADDRESS} {
+	handle /v1/* {
+		reverse_proxy gateway:8000 {
+			flush_interval -1 # send each streamed token at once
+		}
+	}
+	handle /healthz {
+		reverse_proxy gateway:8000
+	}
+	handle /api/eval/* {
+		reverse_proxy control_plane:8001
+	}
+	handle {
+		respond "Tomato AI Platform. API: POST /v1/chat/completions" 200
+	}
+}

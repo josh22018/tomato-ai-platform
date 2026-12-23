@@ -1,0 +1,18 @@
+# Runs the whole stack against a fake upstream: no provider keys, no quota, no cost.
+#   docker compose -f docker-compose.yml -f docker-compose.test.yml up -d --build
+services:
+  fake_upstream:
+    image: tomato-platform
+    command: uvicorn tests.fake_upstream:app --host 0.0.0.0 --port 9000
+    depends_on: [migrate]
+
+  gateway:
+    environment:
+      GROQ_API_KEY: fake
+      GROQ_BASE_URL: http://fake_upstream:9000/groq
+      GEMINI_API_KEY: fake
+      GEMINI_BASE_URL: http://fake_upstream:9000/gemini
+
+  control_plane:
+    environment:
+      EVAL_HOOKS_ENABLED: "true"
