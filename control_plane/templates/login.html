@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log in · Tomato AI</title>
+  <link rel="stylesheet" href="/admin/static/style.css">
+</head>
+<body>
+  <main class="login">
+    <h1>🍅 Tomato AI</h1>
+    <form method="post" class="card stack">
+      <label>Admin password <input type="password" name="password" required autofocus autocomplete="current-password"></label>
+      {% if error %}<p class="bad" role="alert">{{ error }}</p>{% endif %}
+      <button>Log in</button>
+    </form>
+  </main>
+</body>
+</html>

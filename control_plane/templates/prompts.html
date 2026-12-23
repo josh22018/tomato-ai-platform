@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Prompts{% endblock %}
+{% block content %}
+<h1>Prompts</h1>
+<section class="card">
+  <table>
+    <tr><th>Name</th><th class="num">Active version</th><th class="num">Versions</th></tr>
+    {% for prompt, count in prompts %}
+    <tr><td><a href="/admin/prompts/{{ prompt.name }}">{{ prompt.name }}</a></td><td class="num">v{{ prompt.active_version }}</td><td class="num">{{ count }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+<form method="post" class="card stack">
+  <h2>New prompt</h2>
+  <label>Name <input name="name" required pattern="[a-z0-9\-]{1,60}" placeholder="order-summary"></label>
+  <label>Template <textarea name="template" rows="5" required placeholder="You help {% raw %}{{company}}{% endraw %} customers."></textarea></label>
+  <button>Create</button>
+</form>
+{% endblock %}

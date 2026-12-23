@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div id="live" hx-get="/admin?hours={{ hours }}" hx-select="#live" hx-swap="outerHTML" hx-trigger="every 10s [!document.querySelector('.plot:hover')]">
+  <div class="title-row">
+    <h1>Dashboard</h1>
+    <div class="tabs">
+      {% for value, window in windows.items() %}
+      <a href="/admin?hours={{ value }}" {% if value == hours %}aria-current="true"{% endif %}>{{ window[0] }}</a>
+      {% endfor %}
+    </div>
+  </div>
+
+  <section class="tiles">
+    <div class="card"><span>Requests</span><b>{{ "{:,}".format(totals.requests) }}</b><small>{{ totals.refused }} refused (4xx)</small></div>
+    <div class="card"><span>Latency p50</span><b>{{ totals.p50|ms }}</b><small>successful requests</small></div>
+    <div class="card"><span>Latency p95</span><b>{{ totals.p95|ms }}</b><small>successful requests</small></div>
+    <div class="card"><span>Error rate</span><b>{{ totals.error_rate|percent }}</b><small>5xx; {{ totals.rescued }} saved by retry or fallback</small></div>
+    <div class="card"><span>Spend</span><b>{{ totals.cost_inr|rupees }}</b><small>all teams</small></div>
+    <div class="card"><span>Cache hit rate</span><b>{{ totals.cache_hit_rate|percent }}</b><small>of cacheable requests</small></div>
+  </section>
+
+  <section class="card">
+    <div class="title-row">
+      <h2>Latency</h2>
+      <div class="legend"><span><i class="p50"></i>p50</span><span><i class="p95"></i>p95</span></div>
+    </div>
+    <div class="plot">
+      <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="p50 and p95 latency over time. The same numbers are in the table below.">
+        {% for line in chart.grid %}
+        <line class="grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ line.y }}" y2="{{ line.y }}"/>
+        <text x="{{ chart.left - 8 }}" y="{{ line.y + 4 }}" text-anchor="end">{{ line.value|ms }}</text>
+        {% endfor %}
+        {% for slot in chart.slots if slot.show_label %}
+        <text x="{{ slot.x }}" y="{{ chart.height - 8 }}" text-anchor="middle">{{ slot.label }}</text>
+        {% endfor %}
+        {% for name in ("p50", "p95") %}
+          {% for segment in chart[name] %}
+          <polyline class="{{ name }}" points="{% for x, y in segment %}{{ x }},{{ y }} {% endfor %}"/>
+          {% if segment|length == 1 %}<circle class="{{ name }}" cx="{{ segment[0][0] }}" cy="{{ segment[0][1] }}" r="4"/>{% endif %}
+          {% endfor %}
+        {% endfor %}
+        {% for slot in chart.slots %}
+        <g class="slot" data-tip="{{ slot.label }}&#10;p50 {{ slot.p50|ms }}&#10;p95 {{ slot.p95|ms }}">
+          <rect x="{{ slot.x - chart.slot_width / 2 }}" y="{{ chart.top }}" width="{{ chart.slot_width }}" height="{{ chart.bottom - chart.top }}"/>
+          <line x1="{{ slot.x }}" x2="{{ slot.x }}" y1="{{ chart.top }}" y2="{{ chart.bottom }}"/>
+        </g>
+        {% endfor %}
+      </svg>
+      <div class="tip" hidden></div>
+    </div>
+    <details><summary>Show as a table</summary>
+      <table><tr><th>Time (IST)</th><th class="num">p50</th><th class="num">p95</th></tr>
+        {% for slot in chart.slots if slot.p50 is not none %}<tr><td>{{ slot.label }}</td><td class="num">{{ slot.p50|ms }}</td><td class="num">{{ slot.p95|ms }}</td></tr>{% endfor %}
+      </table>
+    </details>
+  </section>
+
+  <div class="columns">
+    <section class="card">
+      <h2>Spend by team</h2>
+      {% if teams %}
+      <table class="bars">
+        <tr><th>Team</th><th></th><th class="num">Spend</th><th class="num">Tokens</th><th class="num">Requests</th></tr>
+        {% for team in teams %}
+        <tr><td>{{ team.name }}</td>
+          <td class="bar"><i style="width: {{ (100 * team.cost_inr|float / highest_cost)|round(1) if highest_cost else 0 }}%"></i></td>
+          <td class="num">{{ team.cost_inr|rupees }}</td><td class="num">{{ "{:,}".format(team.tokens) }}</td><td class="num">{{ team.requests }}</td></tr>
+        {% endfor %}
+      </table>
+      {% else %}<p class="muted">No requests in this period.</p>{% endif %}
+    </section>
+    <section class="card">
+      <h2>Models</h2>
+      {% if models %}
+      <table>
+        <tr><th>Model</th><th class="num">Requests</th><th class="num">p50</th><th class="num">p95</th><th class="num">Spend</th></tr>
+        {% for model in models %}
+        <tr><td>{{ model.model }}<br><small>{{ model.provider }}</small></td><td class="num">{{ model.requests }}</td><td class="num">{{ model.p50|ms }}</td><td class="num">{{ model.p95|ms }}</td><td class="num">{{ model.cost_inr|rupees }}</td></tr>
+        {% endfor %}
+      </table>
+      {% else %}<p class="muted">No requests in this period.</p>{% endif %}
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Latest requests</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Time (IST)</th><th>Team</th><th>Question</th><th>Path</th><th>Status</th><th>Cache</th><th class="num">Latency</th><th class="num">Cost</th></tr>
+      {% for trace, team_name in recent %}
+      <tr>
+        <td><a href="/admin/traces/{{ trace.request_id }}">{{ trace.created_at|time }}</a></td>
+        <td>{{ team_name }}</td>
+        <td class="preview">{{ trace.preview }}</td>
+        <td>{% for attempt in trace.attempts %}<span class="step {{ 'good' if attempt.outcome == 'ok' else 'bad' }}">{{ attempt.provider }} {{ '✓' if attempt.outcome == 'ok' else '✗ ' ~ attempt.outcome|replace('_', ' ') }}</span> {% endfor %}</td>
+        <td class="{{ 'bad' if trace.status_code >= 500 }}">{{ trace.status_code }}{% if trace.status != "ok" %} {{ trace.status|replace('_', ' ') }}{% endif %}</td>
+        <td>{{ trace.cache_status }}</td><td class="num">{{ trace.latency_ms|ms }}</td><td class="num">{{ trace.cost_inr|rupees }}</td>
+      </tr>
+      {% else %}<tr><td colspan="8" class="muted">No requests yet.</td></tr>{% endfor %}
+    </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Trace{% endblock %}
+{% block content %}
+<h1>Trace</h1>
+<section class="card">
+  <table class="facts">
+    {% for name, value in [
+      ("Request ID", trace.request_id), ("Time (IST)", trace.created_at|time), ("Team", team_name),
+      ("Route", trace.route), ("Provider", trace.provider), ("Model", trace.model), ("Prompt", trace.prompt),
+      ("Status", trace.status_code ~ " " ~ trace.status|replace("_", " ")), ("Cache", trace.cache_status),
+      ("Tokens", trace.input_tokens ~ " in, " ~ trace.output_tokens ~ " out" ~ (" (estimated)" if trace.usage_estimated else "")),
+      ("Cost", trace.cost_inr|rupees), ("Latency", trace.latency_ms|ms), ("First token", trace.first_token_ms|ms),
+      ("Gateway overhead", trace.overhead_ms ~ " ms"), ("Question (redacted)", trace.preview)] %}
+    <tr><th>{{ name }}</th><td>{{ value or "–" }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+<section class="card">
+  <h2>Fallback chain</h2>
+  {% if trace.attempts %}
+  <table>
+    <tr><th>#</th><th>Provider</th><th>Model</th><th>Outcome</th><th class="num">Time</th></tr>
+    {% for attempt in trace.attempts %}
+    <tr><td>{{ loop.index }}</td><td>{{ attempt.provider }}</td><td>{{ attempt.model }}</td>
+      <td class="{{ 'good' if attempt.outcome == 'ok' else 'bad' }}">{{ '✓' if attempt.outcome == 'ok' else '✗' }} {{ attempt.outcome|replace("_", " ") }}</td>
+      <td class="num">{{ attempt.latency_ms|ms }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">No provider was called.</p>{% endif %}
+</section>
+{% endblock %}

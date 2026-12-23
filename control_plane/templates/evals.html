@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Evals{% endblock %}
+{% block content %}
+<h1>Evals</h1>
+<form method="post" class="card stack">
+  <h2>Compare two prompt versions on two models</h2>
+  <div class="fields">
+    <label>Dataset <select name="dataset_id">{% for dataset, count in datasets %}<option value="{{ dataset.id }}">{{ dataset.name }} ({{ count }} cases)</option>{% endfor %}</select></label>
+    <label>Prompt <select name="prompt_id">{% for prompt in prompts %}<option value="{{ prompt.id }}">{{ prompt.name }}</option>{% endfor %}</select></label>
+    <label>Version A <input type="number" name="version_a" value="1" min="1" required></label>
+    <label>Version B <input type="number" name="version_b" value="2" min="1" required></label>
+    {% for field, chosen in [("model_a", "openai/gpt-oss-20b"), ("model_b", "gemini-2.5-flash-lite")] %}
+    <label>Model {{ "A" if field == "model_a" else "B" }} <select name="{{ field }}">{% for model in models %}<option {% if model == chosen %}selected{% endif %}>{{ model }}</option>{% endfor %}</select></label>
+    {% endfor %}
+  </div>
+  <button>Start run</button>
+</form>
+<section class="card">
+  <h2>Runs</h2>
+  <table>
+    <tr><th>Run</th><th>Dataset</th><th>Prompt</th><th>Models</th><th>Status</th><th>Started (IST)</th></tr>
+    {% for run, dataset, prompt in runs %}
+    <tr><td><a href="/admin/evals/{{ run.id }}">#{{ run.id }}</a></td><td>{{ dataset }}</td><td>{{ prompt }} {% for version in run.versions %}v{{ version }} {% endfor %}</td><td>{{ run.models|join(", ") }}</td><td>{{ run.status }}</td><td>{{ run.created_at|time }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">No runs yet.</td></tr>{% endfor %}
+  </table>
+</section>
+{% endblock %}

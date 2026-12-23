@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ prompt.name }}{% endblock %}
+{% block content %}
+<h1>{{ prompt.name }}</h1>
+<p class="muted">Promoting a version changes live requests within 10 seconds. No deploy is needed.</p>
+{% for version in versions %}
+<section class="card">
+  <div class="title-row">
+    <h2>v{{ version.version }}</h2>
+    {% if version.version == prompt.active_version %}<span class="step good">✓ active</span>
+    {% else %}
+    <form method="post" action="/admin/prompts/{{ prompt.name }}/promote">
+      <input type="hidden" name="version" value="{{ version.version }}"><button>Promote v{{ version.version }}</button>
+    </form>
+    {% endif %}
+  </div>
+  <pre>{{ version.template }}</pre>
+  <small>{{ version.created_at|time }} IST</small>
+</section>
+{% endfor %}
+<form method="post" action="/admin/prompts/{{ prompt.name }}/versions" class="card stack">
+  <h2>New version</h2>
+  <label>Template <textarea name="template" rows="8" required>{{ versions[0].template }}</textarea></label>
+  <button>Save as v{{ versions[0].version + 1 }}</button>
+</form>
+{% endblock %}

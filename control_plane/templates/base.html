@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · Tomato AI</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍅</text></svg>">
+  <link rel="stylesheet" href="/admin/static/style.css">
+  <script src="/admin/static/htmx.min.js" defer></script>
+  <script src="/admin/static/chart.js" defer></script>
+</head>
+<body>
+  <header>
+    <strong>🍅 Tomato AI</strong>
+    <nav>
+      {% set path = request.url.path %}
+      <a href="/admin" {% if path == "/admin" or "/traces" in path %}aria-current="page"{% endif %}>Dashboard</a>
+      <a href="/admin/prompts" {% if "/prompts" in path %}aria-current="page"{% endif %}>Prompts</a>
+      <a href="/admin/evals" {% if "/evals" in path %}aria-current="page"{% endif %}>Evals</a>
+      <a href="/agent">Refund agent</a>
+    </nav>
+    <form method="post" action="/admin/logout"><button class="quiet">Log out</button></form>
+  </header>
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>

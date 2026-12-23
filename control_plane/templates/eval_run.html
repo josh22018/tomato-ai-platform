@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Eval run {{ run.id }}{% endblock %}
+{% block content %}
+<div id="run" {% if run.status in ("queued", "running") %}hx-get="/admin/evals/{{ run.id }}" hx-select="#run" hx-swap="outerHTML" hx-trigger="every 2s"{% endif %}>
+  <h1>Eval run #{{ run.id }}</h1>
+  <p class="muted">{{ prompt.name }} · {{ run.status }} · {{ done }} of {{ total }} answers</p>
+  <section class="card">
+    <h2>Comparison</h2>
+    <table>
+      <tr><th>Prompt</th><th>Model</th><th class="num">Accuracy</th><th class="num">Failed calls</th><th class="num">Latency p50</th><th class="num">Cost</th></tr>
+      {% for row in summary %}
+      <tr><td>v{{ row.version }}{% if row.version == prompt.active_version %} <small>active</small>{% endif %}</td><td>{{ row.model }}</td><td class="num">{{ row.accuracy|float|percent }}</td><td class="num">{{ row.errors }}</td><td class="num">{{ row.p50|ms }}</td><td class="num">{{ row.cost_inr|rupees }}</td></tr>
+      {% else %}<tr><td colspan="6" class="muted">Waiting for the worker.</td></tr>{% endfor %}
+    </table>
+    <p><a href="/admin/prompts/{{ prompt.name }}">Promote a version</a></p>
+  </section>
+  <section class="card">
+    <h2>Every answer</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Message</th><th>Expected</th>{% for version, model in columns %}<th>v{{ version }}<br><small>{{ model }}</small></th>{% endfor %}</tr>
+      {% for case in cases %}
+      <tr><td>{{ case.user_message }}</td><td>{{ case.expected }}</td>
+        {% for version, model in columns %}{% set result = results.get((case.id, version, model)) %}
+        <td>{% if result %}<span class="{{ 'good' if result.passed else 'bad' }}">{{ '✓' if result.passed else '✗' }}</span> {{ (result.error or result.output)|truncate(80) }}{% else %}…{% endif %}</td>
+        {% endfor %}</tr>
+      {% endfor %}
+    </table>
+    </div>
+  </section>
+</div>
+{% endblock %}
