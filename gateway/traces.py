@@ -1,4 +1,4 @@
-"""Sends traces to a Redis stream without ever making a request wait."""
+"""Sends traces and shadow jobs to Redis streams without ever making a request wait."""
 
 import asyncio
 import json
@@ -7,7 +7,7 @@ import logging
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
-from shared.config import TRACE_STREAM
+from shared.config import SHADOW_STREAM, TRACE_STREAM
 
 logger = logging.getLogger("gateway.traces")
 
@@ -18,23 +18,29 @@ STREAM_MAX_LENGTH = 100_000  # if the worker is down for long, Redis drops the o
 class TraceSender:
     def __init__(self, redis: Redis, queue_size: int = QUEUE_SIZE):
         self.redis = redis
-        self.queue: asyncio.Queue[dict] = asyncio.Queue(queue_size)
+        self.queue: asyncio.Queue[tuple[str, dict]] = asyncio.Queue(queue_size)
         self.dropped = 0  # shown by /healthz
         self.task: asyncio.Task | None = None
 
     def send(self, trace: dict) -> None:
+        self._put(TRACE_STREAM, trace)
+
+    def send_shadow_job(self, job: dict) -> None:
+        self._put(SHADOW_STREAM, job)
+
+    def _put(self, stream: str, item: dict) -> None:
         """Not async on purpose: it can never wait."""
         try:
-            self.queue.put_nowait(trace)
+            self.queue.put_nowait((stream, item))
         except asyncio.QueueFull:
             self.dropped += 1
 
     async def run(self) -> None:
         while True:
-            trace = await self.queue.get()
+            stream, item = await self.queue.get()
             try:
                 await self.redis.xadd(
-                    TRACE_STREAM, {"trace": json.dumps(trace)}, maxlen=STREAM_MAX_LENGTH, approximate=True
+                    stream, {"json": json.dumps(item)}, maxlen=STREAM_MAX_LENGTH, approximate=True
                 )
             except RedisError as error:
                 self.dropped += 1

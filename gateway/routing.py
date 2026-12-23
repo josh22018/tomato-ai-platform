@@ -16,6 +16,8 @@ class RoutePolicy:
     name: str
     strategy: str
     models: list[str]
+    shadow_model: str | None = None
+    shadow_percent: int = 0
 
 
 class LatencyTracker:

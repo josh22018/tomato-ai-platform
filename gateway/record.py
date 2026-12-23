@@ -41,6 +41,7 @@ class RequestRecord:
     cost_inr: float = 0.0
     usage_estimated: bool = False
 
+    payload: dict = field(default_factory=dict)  # what we sent, already redacted
     cache_status: str = "skip"  # hit, miss or skip
     cache_key: CacheKey | None = None
 

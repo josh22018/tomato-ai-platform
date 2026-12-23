@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Shadow traffic{% endblock %}
+{% block content %}
+<h1>Shadow traffic</h1>
+<p class="muted">Copies of real requests, answered again by a candidate model after the user has their answer. Turn it on in a team's routing policy.</p>
+<section class="card scroll">
+  <h2>Live model against candidate</h2>
+  <table>
+    <tr><th>Team and route</th><th>Live model</th><th>Candidate</th><th class="num">Requests</th><th class="num">Failed</th><th class="num">Same answer</th><th class="num">Latency p50</th><th class="num">Cost</th></tr>
+    {% for row in rows %}
+    <tr><td>{{ row.team }} / {{ row.route }}</td><td>{{ row.live_model }}</td><td>{{ row.shadow_model }}</td><td class="num">{{ row.requests }}</td><td class="num">{{ row.errors }}</td>
+      <td class="num">{{ (row.same_answer|float if row.same_answer is not none else none)|percent }}</td>
+      <td class="num">{{ row.live_p50|ms }} → {{ row.shadow_p50|ms }}</td><td class="num">{{ row.live_cost|rupees }} → {{ row.shadow_cost|rupees }}</td></tr>
+    {% else %}<tr><td colspan="8" class="muted">No shadow traffic yet.</td></tr>{% endfor %}
+  </table>
+  <p class="muted">"Same answer" means identical text, which suits short answers such as labels. Read longer answers below.</p>
+</section>
+{% for result, team_name in recent %}
+<section class="card">
+  <p><strong>{{ result.question }}</strong><br><small>{{ team_name }} · {{ result.created_at|time }} IST</small></p>
+  <div class="columns">
+    <div><small>Live: {{ result.live_model }} · {{ result.live_latency_ms|ms }} · {{ result.live_cost_inr|rupees }}</small><pre>{{ result.live_answer|truncate(600) }}</pre></div>
+    <div><small>Candidate: {{ result.shadow_model }} · {{ result.shadow_latency_ms|ms }} · {{ result.shadow_cost_inr|rupees }}</small>
+      {% if result.shadow_error %}<p class="bad">✗ {{ result.shadow_error }}</p>{% else %}<pre>{{ result.shadow_answer|truncate(600) }}</pre>{% endif %}</div>
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

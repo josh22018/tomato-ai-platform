@@ -11,6 +11,8 @@ from gateway.auth import authenticate
 from gateway.background import wait_for_background_work
 from gateway.dispatcher import Dispatcher
 from gateway.providers.base import ErrorKind
+from gateway.routing import RoutePolicy
+from shared.pricing import DEFAULT_ROUTE_MODELS
 from shared.tables import PromptVersion
 from tests.helpers import FakeCache, FakeLimiter, ScriptedProvider, error, make_team
 
@@ -22,9 +24,13 @@ class FakeTraces:
 
     def __init__(self):
         self.sent = []
+        self.shadow_jobs = []
 
     def send(self, trace):
         self.sent.append(trace)
+
+    def send_shadow_job(self, job):
+        self.shadow_jobs.append(job)
 
 
 class FakePrompts:
@@ -290,3 +296,38 @@ async def test_no_fallback_header_uses_only_the_named_model(client, providers):
     )
     assert response.status_code == 503
     assert providers["gemini"].calls == []
+
+
+# --- shadow traffic ---
+
+
+def shadow_team(percent: int):
+    policy = RoutePolicy("default", "cheapest", DEFAULT_ROUTE_MODELS, "gemini-3.8-flash", percent)
+    return lambda: make_team(routes={"default": policy})
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_shadow_job_is_a_redacted_copy(client, stream):
+    app.dependency_overrides[authenticate] = shadow_team(100)
+    body = {"messages": [{"role": "user", "content": "I am 9876543210"}], "stream": stream}
+    await client.post("/v1/chat/completions", json=body)
+    await wait_for_background_work()
+    [job] = app.state.traces.shadow_jobs
+    assert job["payload"]["messages"][0]["content"] == "I am [PHONE]"
+    assert (job["live_model"], job["live_answer"]) == ("openai/gpt-oss-20b", "hi")
+    assert job["shadow_model"] == "gemini-3.8-flash"
+
+
+async def test_no_shadow_for_zero_percent_cache_hits_tools_or_errors(client, providers):
+    app.dependency_overrides[authenticate] = shadow_team(0)
+    await client.post("/v1/chat/completions", json=HELLO)
+    await wait_for_background_work()
+
+    app.dependency_overrides[authenticate] = shadow_team(100)
+    assert (await client.post("/v1/chat/completions", json=HELLO)).headers["x-tomato-cache"] == "hit"
+    tool = {"type": "function", "function": {"name": "f", "parameters": {}}}
+    await client.post("/v1/chat/completions", json={**HELLO, "tools": [tool]})
+    providers["groq"].errors = [error(ErrorKind.BAD_REQUEST)]
+    await client.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "x"}]})
+    await wait_for_background_work()
+    assert app.state.traces.shadow_jobs == []

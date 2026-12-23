@@ -3,6 +3,7 @@
 import gc
 import json
 import logging
+import random
 import time
 from contextlib import asynccontextmanager
 
@@ -40,7 +41,7 @@ from gateway.traces import TraceSender
 from shared.config import Settings, settings
 from shared.errors import ApiError, install_error_handlers
 from shared.pricing import MODELS, cost_inr
-from shared.redactor import configure_logging
+from shared.redactor import configure_logging, redact_text
 
 logger = logging.getLogger("gateway")
 
@@ -96,7 +97,7 @@ async def lifespan(app: FastAPI):
         app.state.traces = TraceSender(redis)
         app.state.traces.start()
         # The garbage collector pauses every open stream while it runs. Freezing what was loaded at
-        # startup means that it only scans objects from requests: pauses fell from about 100 ms.
+        # startup means that it only scans objects from requests. Before, one pause took about 100 ms.
         gc.collect()
         gc.freeze()
         yield
@@ -163,6 +164,7 @@ async def answer_request(
         record.prompt = f"{body.prompt.id} v{version.version}"
     payload = body.to_provider_payload()  # PII is removed here
     record.note_question(payload)
+    record.payload = payload
     check_blocked_topics(payload["messages"], team.blocked_topics)
     schema = read_output_schema(payload)
 
@@ -306,11 +308,40 @@ async def finish(record: RequestRecord, stream: StartedStream | None = None) -> 
     trace = record.to_trace()
     app.state.traces.send(trace)
     logger.info(json.dumps(trace))
+    if wants_shadow(record):
+        app.state.traces.send_shadow_job(build_shadow_job(record))
 
     is_complete_answer = record.status == "ok" and record.finish_reason == "stop" and record.answer_text
     if record.cache_status == "miss" and is_complete_answer:
         answer = CachedAnswer(record.answer_text, record.model)
         await app.state.cache.store(record.cache_key, answer, record.team.cache_ttl_seconds)
+
+
+def wants_shadow(record: RequestRecord) -> bool:
+    """Should a copy of this request go to the route's candidate model?"""
+    policy = record.team.routes.get(record.route)
+    if policy is None or policy.shadow_model in (None, record.model):
+        return False
+    # Tool calls are left out: the candidate would need tool results that only the client can produce.
+    was_answered = record.status == "ok" and record.cache_status != "hit" and record.answer_text
+    return bool(
+        was_answered and not record.payload.get("tools") and random.random() * 100 < policy.shadow_percent
+    )
+
+
+def build_shadow_job(record: RequestRecord) -> dict:
+    return {
+        "request_id": record.request_id,
+        "team_id": record.team.team_id,
+        "route": record.route,
+        "payload": record.payload,
+        "question": record.preview,
+        "live_model": record.model,
+        "live_answer": redact_text(record.answer_text).replace("\0", ""),
+        "live_latency_ms": record.latency_ms,
+        "live_cost_inr": round(record.cost_inr, 6),
+        "shadow_model": record.team.routes[record.route].shadow_model,
+    }
 
 
 def parse_chaos_header(value: str) -> str | None:

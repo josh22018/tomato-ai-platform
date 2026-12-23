@@ -131,9 +131,13 @@ async def save_route(
     name: str = Form(pattern=r"^[a-z0-9-]{1,40}$"),
     strategy: str = Form(),
     models: list[str] = Form(default=[]),
+    shadow_model: str = Form(default=""),
+    shadow_percent: int = Form(default=0, ge=0, le=100),
 ):
     """Creates the route, or replaces the one with the same name."""
     check_policy(name, strategy, models)
+    if shadow_model and shadow_model not in available_models():
+        raise HTTPException(400, "Unknown shadow model.")
     async with open_session() as session:
         await find_team(session, team_id)
         route = await session.scalar(select(Route).where(Route.team_id == team_id, Route.name == name))
@@ -142,6 +146,8 @@ async def save_route(
             session.add(route)
         route.strategy = strategy
         route.models = models
+        route.shadow_model = shadow_model or None
+        route.shadow_percent = shadow_percent
         await session.commit()
     return back_to_team(team_id)
 

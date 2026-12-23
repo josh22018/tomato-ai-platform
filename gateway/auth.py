@@ -90,7 +90,12 @@ async def load_team(key_hash: str) -> TeamContext | None:
     if row is None:
         return None
     team, key_id = row
-    routes = {route.name: RoutePolicy(route.name, route.strategy, route.models) for route in team.routes}
+    routes = {
+        route.name: RoutePolicy(
+            route.name, route.strategy, route.models, route.shadow_model, route.shadow_percent
+        )
+        for route in team.routes
+    }
     return TeamContext(
         team_id=team.id,
         team_name=team.name,

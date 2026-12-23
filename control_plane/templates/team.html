@@ -36,6 +36,8 @@
 {% macro policy_fields(route) %}
   <label>Strategy <select name="strategy">{% for strategy in strategies %}<option {% if route and route.strategy == strategy %}selected{% endif %}>{{ strategy }}</option>{% endfor %}</select></label>
   <div>{% for model in models %}<label class="check"><input type="checkbox" name="models" value="{{ model }}" {% if not route or model in route.models %}checked{% endif %}> {{ model }}</label>{% endfor %}</div>
+  <label>Shadow model <select name="shadow_model"><option value="">none</option>{% for model in models %}<option {% if route and route.shadow_model == model %}selected{% endif %}>{{ model }}</option>{% endfor %}</select></label>
+  <label>Share of requests copied to it (%) <input type="number" name="shadow_percent" min="0" max="100" value="{{ route.shadow_percent if route else 0 }}"></label>
 {% endmacro %}
 
 <section class="card">

@@ -2,7 +2,9 @@
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-TRACE_STREAM = "traces"  # Redis stream: gateway -> worker
+# Redis streams: gateway -> worker
+TRACE_STREAM = "traces"
+SHADOW_STREAM = "shadow_jobs"
 
 
 class Settings(BaseSettings):

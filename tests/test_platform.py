@@ -46,7 +46,7 @@ def wait_for(check, seconds=20):
 
 
 @pytest.mark.parametrize(
-    "path", ["", "/traces/x", "/prompts", "/prompts/x", "/teams", "/teams/1", "/evals", "/evals/1"]
+    "path", ["", "/traces/x", "/prompts", "/prompts/x", "/teams", "/teams/1", "/shadow", "/evals", "/evals/1"]
 )
 def test_admin_pages_need_a_login(path):
     response = httpx.get(f"{BASE_URL}/admin{path}")
@@ -171,3 +171,27 @@ def test_admin_manages_a_team_from_start_to_finish(admin):
     key_id = re.search(r"/keys/(\d+)/revoke", admin.get(team_path).text).group(1)
     admin.post(f"{team_path}/keys/{key_id}/revoke")
     wait_for(lambda: ask(team_key).status_code == 401, seconds=15)
+
+
+def test_shadow_traffic_reaches_the_report(admin):
+    name = f"shadow-{uuid.uuid4().hex[:8]}"
+    page = admin.post("/admin/teams", data={"name": name, "rpm_limit": 100, "budget_inr": 50})
+    team_key = re.search(r"tmt_[\w-]+", page.text).group()
+    team_path = re.search(r"/admin/teams/\d+", page.text).group()
+    policy = {
+        "name": "default",
+        "strategy": "best_quality",
+        "models": ["openai/gpt-oss-120b", "gemini-2.5-flash-lite"],
+        "shadow_model": "gemini-3.8-flash",
+        "shadow_percent": 100,
+    }
+    assert admin.post(f"{team_path}/routes", data=policy).status_code == 200
+    response = ask(team_key)
+    assert response.headers["x-tomato-model"] == "openai/gpt-oss-120b"
+
+    def report():
+        page = admin.get("/admin/shadow").text
+        return page if name in page else None
+
+    page = wait_for(report)
+    assert "groq received: hi" in page and "gemini received: hi" in page

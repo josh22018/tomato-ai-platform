@@ -52,6 +52,8 @@ class Route(Base):
     name: Mapped[str] = mapped_column(Text)
     strategy: Mapped[str] = mapped_column(Text)  # cheapest, fastest or best_quality
     models: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    shadow_model: Mapped[str | None] = mapped_column(Text)  # a candidate that gets copies of some requests
+    shadow_percent: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -192,3 +194,24 @@ class AgentRefund(Base):
     amount_inr: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     reason: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ShadowResult(Base):
+    """The same request answered by the live model and by a candidate."""
+
+    __tablename__ = "shadow_results"
+
+    request_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"))
+    route: Mapped[str] = mapped_column(Text)
+    question: Mapped[str] = mapped_column(Text)
+    live_model: Mapped[str] = mapped_column(Text)
+    live_answer: Mapped[str] = mapped_column(Text)
+    live_latency_ms: Mapped[float]
+    live_cost_inr: Mapped[Decimal] = mapped_column(Numeric(14, 6))
+    shadow_model: Mapped[str] = mapped_column(Text)
+    shadow_answer: Mapped[str] = mapped_column(Text)
+    shadow_latency_ms: Mapped[float]
+    shadow_cost_inr: Mapped[Decimal] = mapped_column(Numeric(14, 6))
+    shadow_error: Mapped[str] = mapped_column(Text)  # empty if the call worked
