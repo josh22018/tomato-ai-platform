@@ -1,14 +1,29 @@
 {$SITE_ADDRESS} {
+	request_body {
+		max_size 1MB
+	}
 	handle /v1/* {
 		reverse_proxy gateway:8000 {
 			flush_interval -1 # send each streamed token at once
+			lb_try_duration 15s # while a deploy restarts the gateway, wait instead of returning 502
 		}
 	}
 	handle /healthz {
 		reverse_proxy gateway:8000
 	}
 	handle /api/eval/* {
-		reverse_proxy control_plane:8001
+		reverse_proxy control_plane:8001 {
+			lb_try_duration 15s
+		}
+	}
+	# Errors that Caddy itself produces, in the same shape as the gateway's.
+	handle_errors 413 {
+		header Content-Type application/json
+		respond `{"error": {"message": "Request body is larger than 1 MB.", "type": "invalid_request_error", "code": "request_too_large"}}` 413
+	}
+	handle_errors 502 503 504 {
+		header Content-Type application/json
+		respond `{"error": {"message": "The gateway is unavailable. Please retry shortly.", "type": "api_error", "code": "gateway_unavailable"}}` {err.status_code}
 	}
 	handle {
 		respond "Tomato AI Platform. API: POST /v1/chat/completions" 200

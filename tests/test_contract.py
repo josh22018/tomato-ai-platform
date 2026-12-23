@@ -55,6 +55,16 @@ def test_bad_key_is_401(headers):
     assert response.json()["error"]["code"] == "invalid_api_key"
 
 
+def test_large_body_is_413(client):
+    response = httpx.post(
+        f"{BASE_URL}/v1/chat/completions",
+        headers={"Authorization": f"Bearer {client.api_key}"},
+        json={"messages": [{"role": "user", "content": "x" * 1_100_000}]},
+    )
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "request_too_large"
+
+
 def test_plain(client):
     response = client.chat.completions.create(model="auto", messages=QUESTION)
     assert response.choices[0].message.content

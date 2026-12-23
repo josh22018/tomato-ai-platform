@@ -32,6 +32,11 @@ services:
   gateway: # one process on purpose: breaker and latency state live in its memory
     <<: *python-service
     command: uvicorn gateway.app:app --host 0.0.0.0 --port 8000
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://localhost:8000/healthz')"]
+      interval: 5s
+      start_period: 30s
+      start_interval: 1s
     environment:
       <<: *database-url
       ENABLED_PROVIDERS: ${ENABLED_PROVIDERS:-groq,gemini}
@@ -45,6 +50,11 @@ services:
   control_plane: # never receives the provider keys
     <<: *python-service
     command: uvicorn control_plane.app:app --host 0.0.0.0 --port 8001
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://localhost:8001/healthz')"]
+      interval: 5s
+      start_period: 30s
+      start_interval: 1s
     environment:
       <<: *database-url
       ENABLED_PROVIDERS: ${ENABLED_PROVIDERS:-groq,gemini}
@@ -61,7 +71,9 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data # keeps the HTTPS certificates
-    depends_on: [gateway, control_plane]
+    depends_on:
+      gateway: { condition: service_healthy }
+      control_plane: { condition: service_healthy }
 
 volumes:
   postgres_data:
