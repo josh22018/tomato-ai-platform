@@ -63,9 +63,11 @@ Errors always have this shape: `{"error": {"message", "type", "code"}}`.
 | 400 | `invalid_request` | Malformed body, or `n` other than 1 |
 | 400 | `blocked_topic` | A team guardrail matched |
 | 401 | `invalid_api_key` | Bad key |
+| 413 | `request_too_large` | Body over 1 MB |
 | 429 | `rate_limit_exceeded` | RPM reached; has `Retry-After` |
 | 429 | `budget_exceeded` | ₹ or token budget reached; has `Retry-After` |
 | 502 | `schema_validation_failed` | Output still invalid after one repair |
+| 502 | `gateway_unavailable` | Caddy could not reach the gateway for 15 s |
 | 503 | `all_providers_failed` | Every candidate failed or is unavailable |
 
 ## 3. Request lifecycle
@@ -192,6 +194,7 @@ return 503 all_providers_failed
 
 - **Backoff** is exponential with full jitter: `sleep(random(0, min(2 s, 0.2 s × 2^attempt)))`.
 - **429s** are retried on the same model only if `Retry-After` is at most 1 s. Otherwise waiting costs more than moving on.
+- **If every remaining model is cooling down** and one is ready within 5 s, wait for it and make one more pass.
 - **Timeouts are not retried on the same provider.** The client has already waited up to 20 s, so we fall back at once.
 - **Timeouts:** connect 3 s, first token 10 s, gap between tokens 15 s, non-streaming call 20 s, whole request 45 s
   (until the first token, for streams).
@@ -221,6 +224,7 @@ stateDiagram-v2
 - **Does not count:** client 4xx, chaos failures, and 429. A 429 means one model's quota is used up while the
   provider is healthy, so it cools down only that model.
 - **HALF_OPEN** admits one probe; other requests skip the provider. A cancelled probe frees the slot.
+  Only the probe can close or reopen the breaker; older requests that finish late are ignored.
 - **State is in the gateway process's memory.** We run one gateway process, so this is correct and adds no network
   call. With several replicas, each would discover an outage for itself.
 

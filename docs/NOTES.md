@@ -33,8 +33,16 @@ Notes for the code walkthrough, one section per phase.
   would write a different one. `read_until_first_output` therefore waits for real output before we send the 200.
 - *Why is chaos handled in the dispatcher?* It returns before the breaker code runs, so it cannot affect anyone else.
 - *Why does HALF_OPEN allow one probe?* If the provider is still down, only one user pays for finding out.
+  `admit()` tells each request whether it is the probe, so an older request finishing late cannot change the state.
+- *What if every model is rate limited?* If one is ready within 5 s we wait and try again; otherwise 503 with the
+  real wait in `Retry-After`.
+- *What do bad API keys cost?* One database query per key every 10 s. Random, different keys still cost one each.
+- *What happens to requests during a deploy?* Caddy retries connecting for up to 15 s. Streams already running are cut.
 - *Why no locks in the breaker?* asyncio runs one task at a time, and its methods never `await`.
 - *Why one gateway process?* Breaker and latency state live in its memory. More processes would need Redis for that.
+- *How do I know the redactor is fast enough?* It runs on the event loop, so a slow pattern would freeze every
+  request. Every pattern has a maximum match length, and a test runs each on 1 MB of awkward text.
+- *Who rejects huge bodies?* Caddy, above 1 MB, before they reach Python.
 - *Why does the control plane not have provider keys?* It never calls providers, so a bug there cannot leak them.
 
 **Tests.** `tests/fake_upstream.py` imitates both providers, so the full stack runs without keys or cost.

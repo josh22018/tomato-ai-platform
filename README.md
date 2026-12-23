@@ -9,7 +9,7 @@ Needs Docker, and [uv](https://docs.astral.sh/uv/) for the tests.
 
 ```bash
 cp .env.example .env     # set POSTGRES_PASSWORD, GROQ_API_KEY, GEMINI_API_KEY, EVAL_HOOKS_ENABLED=true
-docker compose up -d --build
+docker compose up -d --build --wait gateway control_plane caddy
 ```
 
 ## Try it
@@ -33,7 +33,8 @@ curl -iN localhost/v1/chat/completions -H "Authorization: Bearer $KEY" -H "Conte
 uv run pytest            # unit tests; contract tests are skipped
 
 # Contract tests on the full stack with a fake upstream: no keys, no cost
-docker compose -f docker-compose.yml -f docker-compose.test.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.test.yml up -d --build --wait \
+  gateway control_plane fake_upstream caddy
 CONTRACT_BASE_URL=http://localhost uv run pytest tests/test_contract.py
 ```
 
