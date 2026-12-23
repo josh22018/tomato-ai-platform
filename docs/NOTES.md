@@ -108,3 +108,29 @@ exactly the model we name. Each model gets one call at a time, to respect small 
   one refund per order. The prompt is not a security measure.
 - *Can a user fake a tool result?* No. The API accepts only `user` and `assistant` text.
 - *Why does the agent have its own team?* It is an ordinary client: its own key, limits, budget and traces.
+
+## Phase 4: admin pages, load test, shadow traffic
+
+**Admin pages** (`control_plane/teams.py`). Plain HTML forms that write to Postgres. The gateway caches teams for 10 s, so
+it picks up a change by itself; the two services never call each other.
+
+- *Why is a new key shown only once?* We store only its hash.
+- *Why must a route have two providers?* With one, there is nothing to fall back to.
+
+**What the load test found**
+
+| Problem | Fix |
+|---|---|
+| 50 requests with a new key made 50 identical database lookups | `load_team_once`: one looks it up, the others wait for it |
+| An identical question was still embedded, which is slow CPU work | Compare the text first (`gateway/cache.py`) |
+| The garbage collector stopped everything for about 100 ms | `gc.freeze()` after startup |
+| SQLAlchemy kept closing and reopening connections | A fixed pool of 20 |
+
+**Shadow traffic**
+
+1. After the answer is sent, `wants_shadow` in `gateway/app.py` picks a percentage of requests.
+2. A redacted copy goes through the same queue as traces, to its own Redis stream.
+3. `worker/shadow.py` asks the candidate model and stores both answers side by side.
+
+- *Can it slow down a user?* No. It starts after the response, and it is dropped if the queue is full.
+- *Who pays?* The `eval-runner` team, so an experiment cannot use up a product team's budget.

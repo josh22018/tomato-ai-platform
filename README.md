@@ -1,7 +1,8 @@
 # Tomato AI Platform
 
 An OpenAI-compatible LLM gateway: one API over Groq and Gemini, with routing, retries, fallback, circuit
-breakers, budgets, guardrails and a semantic cache. Design: [SPEC.md](SPEC.md). Plan: [PLAN.md](PLAN.md). Code walkthrough: [docs/NOTES.md](docs/NOTES.md).
+breakers, budgets, guardrails and a semantic cache. Design: [SPEC.md](SPEC.md). Plan: [PLAN.md](PLAN.md).
+Trade-offs and limits: [ARCHITECTURE.md](ARCHITECTURE.md). Code walkthrough: [docs/NOTES.md](docs/NOTES.md).
 
 ## Setup
 
@@ -32,8 +33,10 @@ curl -iN localhost/v1/chat/completions -H "Authorization: Bearer $KEY" -H "Conte
 | Page | What it shows |
 |---|---|
 | `/admin` | Dashboard: latency, errors, spend by team, cache hit rate, every trace with its fallback chain |
+| `/admin/teams` | Create teams; edit limits, budgets, blocked topics, cache and routing policies; create and revoke keys |
 | `/admin/prompts` | Prompt versions, and promoting one without a deploy |
 | `/admin/evals` | Two prompt versions on two models: accuracy, latency, cost |
+| `/admin/shadow` | Live model against a candidate, on copies of real requests |
 | `/agent` | The refund agent. No login needed |
 
 The admin password is `ADMIN_PASSWORD` in `.env`. ORD-1001 and ORD-1002 can be refunded; the other orders each break
@@ -52,6 +55,29 @@ CONTRACT_BASE_URL=http://localhost TEST_REDIS_URL=redis://localhost:56379/1 uv r
 uv run python -m scripts.measure_cache   # why the cache checks words as well as similarity
 ```
 
+## Load test
+
+50 concurrent streams, 1000 requests per test, against the mock provider (first token after 200 ms). One gateway
+process, everything on one Apple M2 laptop in Docker, 23 Dec 2026. Two runs; no request failed. Target: overhead p95
+below 50 ms.
+
+| Test | Gateway overhead p50 | Gateway overhead p95 | Added delay seen by the client, p95 | Target met |
+|---|---|---|---|---|
+| Cache off | 0.9 ms | 3.0 ms | 55 to 60 ms | Yes |
+| Cache on, all misses | 5 to 6 ms | 11 to 20 ms | 77 to 79 ms | Yes |
+| Cache on, all hits | 9 to 65 ms | 67 to 77 ms | 328 to 636 ms | **No** |
+
+- **Gateway overhead** is `X-Tomato-Overhead-Ms`: total time minus time waiting for the provider.
+- **The client sees more delay than the gateway reports**, because the header cannot include time in Docker's network,
+  Caddy, or the queue before the gateway reads the request. The load generator's own work is in there too.
+- **All hits** has no 200 ms wait, so 50 clients send as fast as they can and keep the single process fully busy. The
+  delay is mostly queueing. A hit is still much faster than a real model call. More gateway processes would help.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.test.yml up -d --build --wait gateway control_plane worker caddy
+uv run python -m loadtest.run http://localhost
+```
+
 ## Feature status
 
 | Item | Status |
@@ -64,7 +90,10 @@ uv run python -m scripts.measure_cache   # why the cache checks words as well as
 | M6 Prompt registry and evals | Built; accuracy numbers need the real providers |
 | M7 Observability | Built; tested with the worker killed |
 | M8 Reference agent | Built; tested against a fake upstream |
-| G1, G2, G3 | Not started |
+| G1 Admin UI | Built; tested from creating a team to revoking its key |
+| G2 Load test | Done. Under 50 ms p95 except for a burst of only cache hits, see below |
+| G3 Shadow traffic | Built; tested against a fake upstream |
+| Bonus: MCP server | Not started |
 
 Not deployed yet.
 
@@ -75,3 +104,4 @@ Not deployed yet.
 | 23 Dec 2026 | Claude Code (Opus 5.6) | Drafted the spec and plan from my brief; wrote the Phase 1 code, tests and docs for my review |
 | 23 Dec 2026 | Claude Code (Opus 5.6) | Wrote Phase 2: limits, guardrails, cache, their tests, and the cache measurements |
 | 23 Dec 2026 | Claude Code (Opus 5.6) | Wrote Phase 3: traces, worker, dashboard, prompt registry, evals, refund agent and their tests |
+| 23 Dec 2026 | Claude Code (Opus 5.6) | Wrote Phase 4: admin pages, load test and the fixes it led to, shadow traffic, ARCHITECTURE.md |

@@ -126,7 +126,7 @@ Postgres. Every table also has `created_at`.
 | `eval_results` | id, run_id, case_id, version, model, passed, output, error, latency_ms, cost_inr; unique (run_id, case_id, version, model) |
 | `cache_entries` | id, team_id, scope_hash, question (redacted), meaningful_words, embedding vector(384), answer, model, expires_at |
 | `traces` | request_id (primary key), team_id, created_at, route, provider, model, prompt, status_code, status, cache_status, input_tokens, output_tokens, usage_estimated, cost_inr, latency_ms, first_token_ms, overhead_ms, attempts (jsonb: the fallback chain), preview (redacted) |
-| `shadow_results` | id, request_id, primary_model, shadow_model, both outputs (redacted), latencies, costs |
+| `shadow_results` | request_id (primary key), created_at, team_id, route, question, live_model, shadow_model, both answers (redacted), latencies, costs, shadow_error |
 | `agent_orders`, `agent_refunds` | Mock data. `agent_refunds.order_id` is unique, so a refund cannot be issued twice |
 
 **API keys** look like `tmt_<32 random bytes>` and are shown once. We store SHA-256. A slow hash such as bcrypt
@@ -365,7 +365,9 @@ because that order is fixed: with `cheapest` it changed provider in the middle o
 eligibility in code: the model can request a refund but cannot approve one.
 
 **Shadow traffic.** After responding, the gateway queues a redacted copy for the worker, which calls the candidate
-model. The user never waits for it.
+model through the gateway, using the eval runner's key, so the product team does not pay for it. The user never waits
+for it. Cache hits, failed requests and requests with tools are not copied. "Same answer" in the report means identical
+text, which suits short answers such as labels.
 
 ## 12. Assumptions
 
@@ -384,4 +386,6 @@ model. The user never waits for it.
 13. **Token budget** defaults to 5 million a month.
 14. **A cache hit reports zero usage**, because no tokens were used.
 15. **The agent does not check who owns an order.** Orders are mock data, and there is no customer login.
-16. **`USD_TO_INR` defaults to 90.** This is a placeholder; set it to the current rate before submission.
+16. **Spend on the admin pages comes from traces.** The limit itself is enforced from Redis counters, so the two can
+    differ slightly if traces were dropped.
+17. **`USD_TO_INR` defaults to 90.** This is a placeholder; set it to the current rate before submission.
