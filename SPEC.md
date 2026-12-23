@@ -278,8 +278,8 @@ higher than most real rephrasings. On our labelled pairs (`scripts/measure_cache
 We accept fewer hits, because a wrong answer is worse than a miss. The pairs are few and we wrote them ourselves,
 so this shows the method works, not that a wrong hit is impossible.
 
-**Skipped when:** tools are present, the question is longer than 500 characters, the last message is not from the user, temperature is above the team's maximum
-(default 0), or the chaos or bypass header is set.
+**Skipped when:** tools are present, the question is longer than 500 characters, the last message is not from the
+user, temperature is above the team's maximum (default 0), or the chaos or bypass header is set.
 
 **Stored only when:** the response finished with `stop` and passed schema validation if there was a schema.
 
@@ -298,8 +298,8 @@ approximate index filters after searching and could miss valid entries.
 
 **Blocked topics** use a case-insensitive whole-phrase match on user messages. It is predictable and easy to explain,
 but blocking `politics` does not catch "who should I vote for?". We tested embedding similarity as a
-second check and rejected it: "who should I vote for" scores 0.56 against `politics`, while a harmless question about
-stomach ache scores 0.58 against `medical advice`, so no threshold separates them.
+second check and rejected it: "who should I vote for" scores 0.56 against `politics`, while the harmless
+"recommend a healthy lunch" scores 0.58 against `medical advice`, so no single threshold separates them.
 
 **JSON schema**
 
