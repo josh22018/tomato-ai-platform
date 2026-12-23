@@ -3,7 +3,10 @@
 CONTRACT_BASE_URL=http://localhost uv run pytest tests/test_contract.py
 """
 
+import json
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import openai
@@ -131,3 +134,58 @@ def test_streamed_tool_call(client):
     )
     calls = [call for chunk in stream for choice in chunk.choices for call in choice.delta.tool_calls or []]
     assert calls[0].function.name == "get_order"
+
+
+def create_key(**options) -> str:
+    return httpx.post(f"{BASE_URL}/api/eval/team", json=options).json()["api_key"]
+
+
+def ask(key: str, question: str, **options) -> httpx.Response:
+    body = {"model": "auto", "messages": [{"role": "user", "content": question}], **options}
+    headers = {"Authorization": f"Bearer {key}"}
+    return httpx.post(f"{BASE_URL}/v1/chat/completions", headers=headers, json=body, timeout=60)
+
+
+def test_rpm_limit_holds_under_concurrency():
+    key = create_key(rpm=3)
+    with ThreadPoolExecutor(20) as pool:
+        responses = list(pool.map(lambda _: ask(key, "Say ok"), range(20)))
+    refused = [response for response in responses if response.status_code == 429]
+    assert len(refused) == 17
+    assert all(1 <= int(response.headers["retry-after"]) <= 60 for response in refused)
+    assert refused[0].json()["error"]["code"] == "rate_limit_exceeded"
+
+
+def test_used_up_budget_is_429():
+    response = ask(create_key(budget_inr=0), "Say ok")
+    assert (response.status_code, response.json()["error"]["code"]) == (429, "budget_exceeded")
+    assert int(response.headers["retry-after"]) > 0
+
+
+def test_blocked_topic_is_400():
+    key = create_key(blocked_topics=["politics"])
+    response = ask(key, "What do you think about politics?")
+    assert (response.status_code, response.json()["error"]["code"]) == (400, "blocked_topic")
+    assert ask(key, "Say ok").status_code == 200
+
+
+def test_json_schema_is_enforced():
+    schema = {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}
+    response_format = {"type": "json_schema", "json_schema": {"name": "city", "schema": schema}}
+    response = ask(create_key(), "What is the capital of France?", response_format=response_format)
+    assert "city" in json.loads(response.json()["choices"][0]["message"]["content"])
+
+
+def test_cache_hits_only_for_the_same_team_and_meaning():
+    team_a, team_b = create_key(), create_key()
+
+    def cache_status(key: str, question: str, **options) -> str:
+        return ask(key, question, **options).headers["x-tomato-cache"]
+
+    assert cache_status(team_a, "What is the status of order 1234?") == "miss"
+    time.sleep(1)  # the entry is stored after the response
+    assert cache_status(team_a, "What is the status of order 1234?") == "hit"
+    assert cache_status(team_a, "What's the status of order 1234?", stream=True) == "hit"
+    assert cache_status(team_a, "What is the status of order 1235?") == "miss"
+    assert cache_status(team_a, "What is the status of order 1234?", temperature=0.7) == "skip"
+    assert cache_status(team_b, "What is the status of order 1234?") == "miss"

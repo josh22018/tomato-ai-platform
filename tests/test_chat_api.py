@@ -7,11 +7,11 @@ import httpx
 import pytest
 
 from gateway.app import app
-from gateway.auth import TeamContext, authenticate
+from gateway.auth import authenticate
+from gateway.background import wait_for_background_work
 from gateway.dispatcher import Dispatcher
-from gateway.routing import RoutePolicy
-from shared.pricing import DEFAULT_ROUTE_MODELS
-from tests.helpers import ScriptedProvider
+from gateway.providers.base import ErrorKind
+from tests.helpers import FakeCache, FakeLimiter, ScriptedProvider, error, make_team
 
 HELLO = {"model": "auto", "messages": [{"role": "user", "content": "hello"}]}
 
@@ -24,8 +24,9 @@ def providers():
 @pytest.fixture
 async def client(providers):
     app.state.dispatcher = Dispatcher(providers)
-    team = TeamContext(1, "test", {"default": RoutePolicy("default", "cheapest", DEFAULT_ROUTE_MODELS)})
-    app.dependency_overrides[authenticate] = lambda: team
+    app.state.limiter = FakeLimiter()
+    app.state.cache = FakeCache()
+    app.dependency_overrides[authenticate] = lambda: make_team()
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as test_client:
         yield test_client
     app.dependency_overrides.clear()
@@ -63,7 +64,8 @@ async def test_stream_hides_usage_unless_asked(client):
     assert not any("usage" in chunk for chunk in result[:-1])
 
     body = {**HELLO, "stream": True, "stream_options": {"include_usage": True}}
-    result = events(await client.post("/v1/chat/completions", json=body))
+    headers = {"X-Tomato-Cache": "bypass"}
+    result = events(await client.post("/v1/chat/completions", json=body, headers=headers))
     assert result[-2]["usage"]["total_tokens"] == 6
 
 
@@ -99,3 +101,112 @@ async def test_invalid_body_is_an_openai_shaped_400(client, body):
     response = await client.post("/v1/chat/completions", json=body)
     assert response.status_code == 400
     assert set(response.json()["error"]) == {"message", "type", "code"}
+
+
+async def test_blocked_topic_is_a_400_and_costs_nothing(client, providers):
+    app.dependency_overrides[authenticate] = lambda: make_team(blocked_topics=["horoscope"])
+    body = {"messages": [{"role": "user", "content": "Read my Horoscope!"}]}
+    response = await client.post("/v1/chat/completions", json=body)
+    assert (response.status_code, response.json()["error"]["code"]) == (400, "blocked_topic")
+    assert providers["groq"].calls == []
+
+
+# --- budget settlement ---
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_reported_usage_is_settled(client, stream):
+    await client.post("/v1/chat/completions", json={**HELLO, "stream": stream})
+    await wait_for_background_work()
+    [(cost, tokens)] = app.state.limiter.settled
+    assert cost > 0
+    assert tokens == 6
+
+
+async def test_failed_request_gives_the_reservation_back(client, providers):
+    providers["groq"].errors = [error(ErrorKind.MISCONFIGURED)]
+    providers["gemini"].errors = [error(ErrorKind.MISCONFIGURED)]
+    response = await client.post("/v1/chat/completions", json=HELLO)
+    await wait_for_background_work()
+    assert response.status_code == 503
+    assert app.state.limiter.settled == [(0.0, 0)]
+
+
+# --- cache ---
+
+
+@pytest.mark.parametrize("first_stream, second_stream", [(False, True), (True, False)])
+async def test_cache_hit_works_across_stream_and_plain(client, providers, first_stream, second_stream):
+    first = await client.post("/v1/chat/completions", json={**HELLO, "stream": first_stream})
+    await wait_for_background_work()
+    second = await client.post("/v1/chat/completions", json={**HELLO, "stream": second_stream})
+    await wait_for_background_work()
+
+    assert (first.headers["x-tomato-cache"], second.headers["x-tomato-cache"]) == ("miss", "hit")
+    assert len(providers["groq"].calls) == 1
+    assert app.state.limiter.settled[1] == (0.0, 0)
+    if second_stream:
+        result = events(second)
+        assert "".join(c["choices"][0]["delta"].get("content", "") for c in result[:-1]) == "hi"
+        assert result[-1] == "[DONE]"
+    else:
+        assert second.json()["choices"][0]["message"]["content"] == "hi"
+
+
+@pytest.mark.parametrize("header", [{"X-Tomato-Chaos": "fail-provider=gemini"}, {"X-Tomato-Cache": "bypass"}])
+async def test_chaos_and_bypass_skip_the_cache(client, providers, header):
+    for _ in range(2):
+        response = await client.post("/v1/chat/completions", json=HELLO, headers=header)
+        await wait_for_background_work()
+        assert response.headers["x-tomato-cache"] == "skip"
+    assert len(providers["groq"].calls) == 2
+
+
+async def test_interrupted_stream_is_not_cached(client, providers):
+    providers["groq"].fail_after_chunks = 2
+    await client.post("/v1/chat/completions", json={**HELLO, "stream": True})
+    await wait_for_background_work()
+    assert app.state.cache.entries == {}
+
+
+# --- JSON schema ---
+
+CITY_SCHEMA = {
+    "type": "object",
+    "properties": {"city": {"type": "string"}},
+    "required": ["city"],
+    "additionalProperties": False,
+}
+CITY_REQUEST = {
+    **HELLO,
+    "response_format": {"type": "json_schema", "json_schema": {"name": "city", "schema": CITY_SCHEMA}},
+}
+
+
+async def test_broken_json_is_repaired_once_and_both_calls_are_charged(client, providers):
+    providers["groq"].answers = ["Sure! Paris", '{"city": "Paris"}']
+    response = await client.post("/v1/chat/completions", json=CITY_REQUEST)
+    await wait_for_background_work()
+
+    assert json.loads(response.json()["choices"][0]["message"]["content"]) == {"city": "Paris"}
+    repair_messages = providers["groq"].payloads[1]["messages"]
+    assert repair_messages[-2]["content"] == "Sure! Paris"
+    assert "not valid JSON" in repair_messages[-1]["content"]
+    assert app.state.limiter.settled[0][1] == 12
+
+
+async def test_json_that_stays_wrong_is_a_502_after_two_calls(client, providers):
+    providers["groq"].answers = ['{"city": 1}', '{"town": "Paris"}', '{"city": "too late"}']
+    response = await client.post("/v1/chat/completions", json=CITY_REQUEST)
+    await wait_for_background_work()
+    assert (response.status_code, response.json()["error"]["code"]) == (502, "schema_validation_failed")
+    assert len(providers["groq"].calls) == 2
+    assert app.state.limiter.settled[0][1] == 12
+    assert app.state.cache.entries == {}
+
+
+async def test_schema_with_stream_replays_the_checked_answer(client, providers):
+    providers["groq"].answers = ["nope", '{"city": "Paris"}']
+    result = events(await client.post("/v1/chat/completions", json={**CITY_REQUEST, "stream": True}))
+    text = "".join(chunk["choices"][0]["delta"].get("content", "") for chunk in result[:-1])
+    assert json.loads(text) == {"city": "Paris"}

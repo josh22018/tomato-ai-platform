@@ -1,6 +1,9 @@
 # Runs the whole stack against a fake upstream: no provider keys, no quota, no cost.
 #   docker compose -f docker-compose.yml -f docker-compose.test.yml up -d --build
 services:
+  redis:
+    ports: ["127.0.0.1:56379:6379"] # for tests/test_limits.py
+
   fake_upstream:
     image: tomato-platform
     command: uvicorn tests.fake_upstream:app --host 0.0.0.0 --port 9000

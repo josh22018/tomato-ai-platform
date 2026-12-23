@@ -1,10 +1,11 @@
 import pytest
 
 from gateway import auth
-from gateway.auth import TeamContext, authenticate
+from gateway.auth import authenticate
 from shared.errors import ApiError
+from tests.helpers import make_team
 
-TEAM = TeamContext(1, "test", {})
+TEAM = make_team()
 
 
 @pytest.fixture

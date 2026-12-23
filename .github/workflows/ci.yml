@@ -30,8 +30,9 @@ jobs:
       - run: cp .env.example .env
       - run: docker compose up -d --build --wait --wait-timeout 120 gateway control_plane fake_upstream caddy
       - run: docker compose run --rm migrate alembic check
-      - run: uv run pytest tests/test_contract.py
+      - run: uv run pytest tests/test_contract.py tests/test_limits.py
         env:
           CONTRACT_BASE_URL: http://localhost
+          TEST_REDIS_URL: redis://localhost:56379/1
       - if: failure()
         run: docker compose logs
