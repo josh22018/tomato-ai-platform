@@ -21,6 +21,16 @@ services:
       interval: 3s
       retries: 20
 
+  redis: # rate limits and budgets; saved to disk so that a restart does not reset spending
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      retries: 20
+
   migrate: # runs once, then exits
     <<: *python-service
     restart: "no"
@@ -42,9 +52,11 @@ services:
       ENABLED_PROVIDERS: ${ENABLED_PROVIDERS:-groq,gemini}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      REDIS_URL: redis://redis:6379/0
       USD_TO_INR: ${USD_TO_INR:-90}
       MOCK_PROVIDER_ENABLED: ${MOCK_PROVIDER_ENABLED:-false}
     depends_on:
+      redis: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
 
   control_plane: # never receives the provider keys
@@ -77,4 +89,5 @@ services:
 
 volumes:
   postgres_data:
+  redis_data:
   caddy_data:

@@ -6,6 +6,11 @@ WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 
+# Download the embedding model now, so that starting the gateway needs no network. Same name as gateway/cache.py.
+ENV FASTEMBED_CACHE_PATH=/opt/fastembed
+RUN .venv/bin/python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5')"
+ENV HF_HUB_OFFLINE=1
+
 COPY . .
 RUN useradd --create-home tomato
 USER tomato

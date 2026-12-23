@@ -21,7 +21,16 @@ CACHE_MAX_KEYS = 10_000
 class TeamContext:
     team_id: int
     team_name: str
+    key_id: int
     routes: dict[str, RoutePolicy]
+    rpm_limit: int
+    budget_inr: float
+    budget_tokens: int
+    blocked_topics: list[str]
+    cache_enabled: bool
+    cache_threshold: float
+    cache_ttl_seconds: int
+    cache_max_temperature: float
 
 
 # key hash -> (expires at, team). The team is None for an invalid key, so repeats skip the database.
@@ -53,17 +62,31 @@ def remember(key_hash: str, team: TeamContext | None) -> None:
 
 async def load_team(key_hash: str) -> TeamContext | None:
     query = (
-        select(Team)
+        select(Team, ApiKey.id)
         .join(ApiKey, ApiKey.team_id == Team.id)
         .where(ApiKey.key_hash == key_hash, ApiKey.revoked_at.is_(None))
         .options(selectinload(Team.routes))
     )
     async with open_session() as session:
-        team = await session.scalar(query)
-    if team is None:
+        row = (await session.execute(query)).first()
+    if row is None:
         return None
+    team, key_id = row
     routes = {route.name: RoutePolicy(route.name, route.strategy, route.models) for route in team.routes}
-    return TeamContext(team.id, team.name, routes)
+    return TeamContext(
+        team_id=team.id,
+        team_name=team.name,
+        key_id=key_id,
+        routes=routes,
+        rpm_limit=team.rpm_limit,
+        budget_inr=float(team.budget_inr),
+        budget_tokens=team.budget_tokens,
+        blocked_topics=team.blocked_topics,
+        cache_enabled=team.cache_enabled,
+        cache_threshold=team.cache_threshold,
+        cache_ttl_seconds=team.cache_ttl_seconds,
+        cache_max_temperature=team.cache_max_temperature,
+    )
 
 
 def invalid_key(message: str) -> ApiError:

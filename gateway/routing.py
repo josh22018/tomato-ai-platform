@@ -7,6 +7,7 @@ from shared.pricing import MODELS, cost_inr
 
 EWMA_WEIGHT = 0.2  # how much one new sample moves the average
 LATENCY_EXPIRES_SECONDS = 300
+CHARACTERS_PER_TOKEN = 4  # rough average for English
 DEFAULT_OUTPUT_TOKENS = 256  # guess used when the client sets no max_tokens
 
 
@@ -37,10 +38,10 @@ class LatencyTracker:
 
 
 def estimate_tokens(payload: dict) -> tuple[int, int]:
-    """Rough (input, output) token counts, known before the call. About 4 characters per token."""
+    """Rough (input, output) token counts, known before the call."""
     characters = sum(len(str(message.get("content") or "")) for message in payload["messages"])
     output = payload.get("max_completion_tokens") or payload.get("max_tokens") or DEFAULT_OUTPUT_TOKENS
-    return characters // 4 + 1, output
+    return characters // CHARACTERS_PER_TOKEN + 1, output
 
 
 def choose_models(

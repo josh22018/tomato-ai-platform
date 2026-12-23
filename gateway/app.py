@@ -1,24 +1,37 @@
 """The gateway: POST /v1/chat/completions."""
 
-import json
 import logging
 import time
-import uuid
 from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass, field
 
 import httpx
 from fastapi import Depends, FastAPI, Header, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from redis.asyncio import Redis
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
 
 from gateway.auth import TeamContext, authenticate
+from gateway.background import run_in_background, wait_for_background_work
 from gateway.breaker import Admission
-from gateway.dispatcher import Attempt, Dispatcher, StartedStream
+from gateway.cache import CachedAnswer, SemanticCache, build_cache_key
+from gateway.dispatcher import Dispatcher, StartedStream
+from gateway.guardrails import add_repair_request, check_blocked_topics, check_output, read_output_schema
+from gateway.limits import Limiter
 from gateway.providers.base import Provider, ProviderError
 from gateway.providers.gemini import GeminiProvider
 from gateway.providers.groq import GroqProvider
 from gateway.providers.mock import MockProvider
-from gateway.routing import choose_models
+from gateway.record import RequestRecord
+from gateway.responses import (
+    add_standard_fields,
+    chunk_to_event,
+    first_choice,
+    response_to_chunks,
+    text_response,
+    to_event,
+)
+from gateway.routing import choose_models, estimate_tokens
 from gateway.schemas import ChatRequest
 from shared.config import Settings, settings
 from shared.errors import ApiError, install_error_handlers
@@ -27,49 +40,7 @@ from shared.redactor import configure_logging
 
 logger = logging.getLogger("gateway")
 
-
-@dataclass
-class RequestRecord:
-    """Everything we know about one request. Logged now; becomes the trace in Phase 3."""
-
-    team: str
-    started: float  # when the request arrived, before authentication
-    request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
-    route: str = ""
-    model: str = ""
-    attempts: list[Attempt] = field(default_factory=list)
-    usage: dict = field(default_factory=dict)
-    status: str = "ok"
-
-    def overhead_ms(self) -> float:
-        """Time so far that was not spent waiting for a provider."""
-        total_ms = (time.monotonic() - self.started) * 1000
-        return round(total_ms - sum(attempt.latency_ms for attempt in self.attempts), 1)
-
-    def response_headers(self) -> dict[str, str]:
-        return {
-            "X-Tomato-Request-Id": self.request_id,
-            "X-Tomato-Provider": MODELS[self.model].provider,
-            "X-Tomato-Model": self.model,
-            "X-Tomato-Overhead-Ms": str(self.overhead_ms()),
-        }
-
-    def log(self) -> None:
-        input_tokens = self.usage.get("prompt_tokens", 0)
-        output_tokens = self.usage.get("completion_tokens", 0)
-        line = {
-            "request_id": self.request_id,
-            "team": self.team,
-            "route": self.route,
-            "model": self.model,
-            "status": self.status,
-            "input_tokens": input_tokens,
-            "output_tokens": output_tokens,
-            "cost_inr": round(cost_inr(self.model, input_tokens, output_tokens), 6) if self.model else 0,
-            "total_ms": round((time.monotonic() - self.started) * 1000, 1),
-            "attempts": [asdict(attempt) for attempt in self.attempts],
-        }
-        logger.info(json.dumps(line))
+SSE_HEADERS = {"Cache-Control": "no-cache"}
 
 
 class ArrivalTimeMiddleware:
@@ -98,12 +69,28 @@ def build_providers(config: Settings, http_client: httpx.AsyncClient) -> dict[st
     return providers
 
 
+def connect_to_redis(url: str) -> Redis:
+    # Give up quickly and never retry: if Redis is down, requests continue without limits.
+    return Redis.from_url(
+        url,
+        decode_responses=True,
+        socket_timeout=0.5,
+        socket_connect_timeout=0.5,
+        retry=Retry(NoBackoff(), 0),
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     limits = httpx.Limits(max_connections=200, max_keepalive_connections=50)
+    redis = connect_to_redis(settings.redis_url)
     async with httpx.AsyncClient(limits=limits) as http_client:
         app.state.dispatcher = Dispatcher(build_providers(settings, http_client))
+        app.state.limiter = Limiter(redis)
+        app.state.cache = SemanticCache()
         yield
+        await wait_for_background_work()
+    await redis.aclose()
 
 
 configure_logging()
@@ -123,11 +110,36 @@ async def chat_completions(
     request: Request,
     team: TeamContext = Depends(authenticate),
     x_tomato_chaos: str = Header(default=""),
+    x_tomato_cache: str = Header(default=""),
 ):
-    dispatcher: Dispatcher = request.app.state.dispatcher
-    record = RequestRecord(team=team.team_name, started=request.state.arrived_at)
-    payload = body.to_provider_payload()  # PII is removed here
+    record = RequestRecord(team=team, started=request.state.arrived_at)
     chaos_provider = parse_chaos_header(x_tomato_chaos)
+    # A chaos request must really exercise fallback, so it never uses the cache.
+    use_cache = team.cache_enabled and chaos_provider is None and x_tomato_cache.lower() != "bypass"
+    try:
+        return await answer_request(body, record, chaos_provider, use_cache)
+    except Exception as error:
+        record.status = error.code if isinstance(error, ApiError) else "internal_error"
+        run_in_background(finish(record))
+        raise
+
+
+async def answer_request(
+    body: ChatRequest, record: RequestRecord, chaos_provider: str | None, use_cache: bool
+) -> Response:
+    """The hot path. The steps are in the order given in SPEC section 3."""
+    team = record.team
+    dispatcher: Dispatcher = app.state.dispatcher
+    limiter: Limiter = app.state.limiter
+    cache: SemanticCache = app.state.cache
+
+    # 1. Limits and guardrails, cheapest first.
+    await limiter.check_rpm(team.key_id, team.rpm_limit)
+    payload = body.to_provider_payload()  # PII is removed here
+    check_blocked_topics(payload["messages"], team.blocked_topics)
+    schema = read_output_schema(payload)
+
+    # 2. Routing, which also tells us what the request will probably cost.
     record.route, models = choose_models(
         body.model,
         team.routes,
@@ -136,41 +148,105 @@ async def chat_completions(
         dispatcher.latencies,
         available_providers=set(dispatcher.providers),
     )
+    record.estimated_input_tokens, estimated_output_tokens = estimate_tokens(payload)
+    estimated_inr = (
+        cost_inr(models[0], record.estimated_input_tokens, estimated_output_tokens) if models else 0
+    )
+    record.reservation = await limiter.reserve_budget(
+        team.team_id,
+        team.budget_inr,
+        team.budget_tokens,
+        estimated_inr,
+        record.estimated_input_tokens + estimated_output_tokens,
+    )
 
-    try:
-        if body.stream:
-            record.model, stream = await dispatcher.start_stream(
-                payload, models, chaos_provider, record.attempts
-            )
-            return StreamingResponse(
-                send_stream(dispatcher, stream, record, body.wants_usage_chunk()),
-                media_type="text/event-stream",
-                headers={**record.response_headers(), "Cache-Control": "no-cache"},
-            )
+    # 3. Cache.
+    if use_cache:
+        is_pinned_model = body.model in MODELS and body.model not in team.routes
+        target = f"model:{body.model}" if is_pinned_model else f"route:{record.route}"
+        record.cache_key = build_cache_key(team.team_id, target, payload, team.cache_max_temperature)
+    if record.cache_key:
+        cached = await cache.find(record.cache_key, team.cache_threshold)
+        record.cache_status = "hit" if cached else "miss"
+        if cached:
+            record.model = cached.model
+            run_in_background(finish(record))
+            return build_response(text_response(cached.text), record, body)
 
+    # 4. The provider call.
+    if schema:
+        response = await complete_with_schema(dispatcher, payload, models, chaos_provider, schema, record)
+    elif body.stream:
+        record.model, stream = await dispatcher.start_stream(payload, models, chaos_provider, record.attempts)
+        events = send_stream(dispatcher, stream, record, body.wants_usage_chunk())
+        headers = {**record.response_headers(), **SSE_HEADERS}
+        return StreamingResponse(events, media_type="text/event-stream", headers=headers)
+    else:
         record.model, response = await dispatcher.complete(payload, models, chaos_provider, record.attempts)
-    except ApiError as error:
-        record.status = error.code
-        record.log()
-        raise
+        record.note_response(response)
 
-    record.usage = response.get("usage") or {}
-    record.log()
-    add_standard_fields(response, record, "chat.completion")
-    return JSONResponse(response, headers=record.response_headers())
+    run_in_background(finish(record))
+    return build_response(response, record, body)
+
+
+async def complete_with_schema(
+    dispatcher: Dispatcher,
+    payload: dict,
+    models: list[str],
+    chaos_provider: str | None,
+    schema: dict,
+    record: RequestRecord,
+) -> dict:
+    """Checks the answer against the schema, and asks the model once to repair it if it is wrong."""
+    for is_last_try in (False, True):
+        record.model, response = await dispatcher.complete(payload, models, chaos_provider, record.attempts)
+        record.note_response(response)
+        message = first_choice(response).get("message") or {}
+        if message.get("tool_calls"):
+            return response  # not a final answer yet
+
+        json_text, problem = check_output(record.answer_text, schema)
+        if problem is None:
+            message["content"] = record.answer_text = json_text
+            return response
+        if not is_last_try:
+            payload = add_repair_request(payload, record.answer_text, problem)
+
+    message = f"The model's answer did not match the JSON schema, even after one repair. {problem}"
+    raise ApiError(502, message, "api_error", "schema_validation_failed")
+
+
+def build_response(response: dict, record: RequestRecord, body: ChatRequest) -> Response:
+    """Sends a complete answer, as one JSON body or replayed as a stream."""
+    if not body.stream:
+        full = add_standard_fields(response, record.request_id, record.model, "chat.completion")
+        return JSONResponse(full, headers=record.response_headers())
+
+    events = [
+        chunk_to_event(chunk, record.request_id, record.model, body.wants_usage_chunk())
+        for chunk in response_to_chunks(response)
+    ]
+    text = "".join(event for event in events if event) + "data: [DONE]\n\n"
+    headers = {**record.response_headers(), **SSE_HEADERS}
+    return Response(text, media_type="text/event-stream", headers=headers)
 
 
 async def send_stream(
     dispatcher: Dispatcher, stream: StartedStream, record: RequestRecord, client_wants_usage: bool
 ):
     """Yields server-sent events. The 200 status is already sent, so an error becomes an event."""
+
+    async def all_chunks():
+        for chunk in stream.first_chunks:
+            yield chunk
+        async for chunk in stream.remaining_chunks:
+            yield chunk
+
     record.status = "client_disconnected"  # replaced below unless we are cancelled
     try:
-        for chunk in stream.first_chunks:
-            if event := chunk_to_event(chunk, record, client_wants_usage):
-                yield event
-        async for chunk in stream.remaining_chunks:
-            if event := chunk_to_event(chunk, record, client_wants_usage):
+        async for chunk in all_chunks():
+            record.note_chunk(chunk)
+            if event := chunk_to_event(chunk, record.request_id, record.model, client_wants_usage):
                 yield event
         record.status = "ok"
         yield "data: [DONE]\n\n"
@@ -182,31 +258,24 @@ async def send_stream(
         yield to_event(ApiError(502, message, "api_error", "stream_interrupted").body())
         yield "data: [DONE]\n\n"
     finally:
-        await stream.remaining_chunks.aclose()  # also closes the connection to the provider
-        record.log()
+        # If the client left, this function is being cancelled and any await here would fail.
+        record.add_usage(record.stream_usage)
+        run_in_background(finish(record, stream))
 
 
-def chunk_to_event(chunk: dict, record: RequestRecord, client_wants_usage: bool) -> str | None:
-    """Notes the usage, then formats the chunk. Returns None for a usage chunk nobody asked for."""
-    if chunk.get("usage"):
-        record.usage = chunk["usage"]
-        if not client_wants_usage:
-            chunk = {key: value for key, value in chunk.items() if key != "usage"}
-            if not chunk.get("choices"):
-                return None
-    add_standard_fields(chunk, record, "chat.completion.chunk")
-    return to_event(chunk)
+async def finish(record: RequestRecord, stream: StartedStream | None = None) -> None:
+    """Runs after the response: close the provider connection, settle the budget, fill the cache, log."""
+    if stream:
+        await stream.remaining_chunks.aclose()
+    if record.reservation:
+        tokens = record.input_tokens + record.output_tokens
+        await app.state.limiter.settle_budget(record.reservation, record.cost_inr, tokens)
 
-
-def add_standard_fields(body: dict, record: RequestRecord, object_type: str) -> None:
-    body["id"] = f"chatcmpl-{record.request_id}"
-    body["object"] = object_type
-    body["model"] = record.model
-    body.setdefault("created", int(time.time()))
-
-
-def to_event(data: dict) -> str:
-    return f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
+    is_complete_answer = record.status == "ok" and record.finish_reason == "stop" and record.answer_text
+    if record.cache_status == "miss" and is_complete_answer:
+        answer = CachedAnswer(record.answer_text, record.model)
+        await app.state.cache.store(record.cache_key, answer, record.team.cache_ttl_seconds)
+    record.log()
 
 
 def parse_chaos_header(value: str) -> str | None:
