@@ -79,3 +79,32 @@ reservation, cache, provider. `finish` runs after the response: settle the budge
 - *Can two users with different phone numbers share an answer?* Yes, safely: both questions became `[PHONE]` before
   the model saw them, so the answer cannot depend on the number.
 - *What still can go wrong?* An answer that changes with time ("is it raining?") stays cached until its TTL ends.
+
+## Phase 3: tracing, evals, agent
+
+**The path of a trace**
+
+1. `gateway/record.py` collects facts during the request; `to_trace` turns them into one JSON object.
+2. `gateway/traces.py` `send` puts it on an in-memory queue. It is not `async`, so it cannot wait.
+3. A background task moves it to a Redis stream.
+4. `worker/trace_consumer.py` reads up to 100 at a time, inserts them, then acknowledges them.
+5. `control_plane/dashboard.py` runs four SQL queries over the `traces` table.
+
+- *What if the worker is down?* Traces wait in Redis. I killed it, sent 20 requests, and all 20 arrived after a restart.
+- *What if it crashes after the insert but before the acknowledgement?* It reads the same traces again, and
+  `ON CONFLICT DO NOTHING` ignores the copies.
+- *What if Redis is down?* Traces are dropped and counted. A missing trace is better than a failed request.
+- *Why does latency count only successful requests?* A refused request takes 1 ms and would hide a slow provider.
+
+**Prompts.** A version is never edited, so an old trace still shows what was really used. Promoting changes one number,
+and the gateway re-reads it every 10 s.
+
+**Evals** (`worker/eval_runner.py`). Calls go through the gateway with fallback and cache off, because we must measure
+exactly the model we name. Each model gets one call at a time, to respect small rate limits.
+
+**Agent** (`agent/`)
+
+- *What stops the model from refunding anything?* `issue_refund` runs the rules again in code, and the database allows
+  one refund per order. The prompt is not a security measure.
+- *Can a user fake a tool result?* No. The API accepts only `user` and `assistant` text.
+- *Why does the agent have its own team?* It is an ordinary client: its own key, limits, budget and traces.

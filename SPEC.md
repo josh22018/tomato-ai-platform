@@ -54,7 +54,7 @@ Additions of our own, all optional:
 | Body field `prompt: {"id", "version"?, "variables"}` | Use a registry prompt as the system message |
 | Request header `X-Tomato-No-Fallback: true` | Eval runs must measure exactly the model they name |
 | Request header `X-Tomato-Cache: bypass` | Eval runs must not measure the cache |
-| Response headers `X-Tomato-Request-Id`, `-Provider`, `-Model`, `-Cache` (`hit`, `miss`, `skip`), `-Overhead-Ms` | Debugging and the load test |
+| Response headers `X-Tomato-Request-Id`, `-Provider`, `-Model`, `-Cache` (`hit`, `miss`, `skip`), `-Overhead-Ms`, `-Cost-Inr` | Debugging and the load test |
 
 Errors always have this shape: `{"error": {"message", "type", "code"}}`.
 
@@ -62,6 +62,7 @@ Errors always have this shape: `{"error": {"message", "type", "code"}}`.
 |---|---|---|
 | 400 | `invalid_request` | Malformed body, or `n` other than 1 |
 | 400 | `blocked_topic` | A team guardrail matched |
+| 400 | `invalid_prompt` | Unknown registry prompt or missing variable |
 | 401 | `invalid_api_key` | Bad key |
 | 413 | `request_too_large` | Body over 1 MB |
 | 429 | `rate_limit_exceeded` | RPM reached; has `Retry-After` |
@@ -117,14 +118,14 @@ Postgres. Every table also has `created_at`.
 | `teams` | id, name, rpm_limit, budget_inr, budget_tokens, blocked_topics (text[]), cache_enabled, cache_threshold, cache_ttl_seconds, cache_max_temperature, is_eval |
 | `api_keys` | id, team_id, key_hash (unique), key_prefix, revoked_at |
 | `routes` | id, team_id, name, strategy, models (text[]), shadow_model, shadow_percent; unique (team_id, name) |
-| `prompts` | id, name (unique), active_version_id |
+| `prompts` | id, name (unique), active_version |
 | `prompt_versions` | id, prompt_id, version, template; unique (prompt_id, version); never edited |
 | `eval_datasets` | id, name |
-| `eval_cases` | id, dataset_id, variables (jsonb), user_message, expected, check_type (`contains`, `exact`, `json_field`) |
-| `eval_runs` | id, dataset_id, prompt_id, version_a, version_b, models (text[]), status |
-| `eval_results` | id, run_id, case_id, version_id, model, output, passed, latency_ms, cost_inr, error |
+| `eval_cases` | id, dataset_id, variables (jsonb), user_message, expected, check_type (`exact`, `contains`) |
+| `eval_runs` | id, dataset_id, prompt_id, versions (int[]), models (text[]), status |
+| `eval_results` | id, run_id, case_id, version, model, passed, output, error, latency_ms, cost_inr; unique (run_id, case_id, version, model) |
 | `cache_entries` | id, team_id, scope_hash, question (redacted), meaningful_words, embedding vector(384), answer, model, expires_at |
-| `traces` | request_id (primary key), team_id, route, provider, model, input_tokens, output_tokens, usage_estimated, cost_inr, latency_ms, first_token_ms, overhead_ms, cache_status, attempts (jsonb: the fallback chain), status_code, error_code, prompt_version_id, redacted_preview |
+| `traces` | request_id (primary key), team_id, created_at, route, provider, model, prompt, status_code, status, cache_status, input_tokens, output_tokens, usage_estimated, cost_inr, latency_ms, first_token_ms, overhead_ms, attempts (jsonb: the fallback chain), preview (redacted) |
 | `shadow_results` | id, request_id, primary_model, shadow_model, both outputs (redacted), latencies, costs |
 | `agent_orders`, `agent_refunds` | Mock data. `agent_refunds.order_id` is unique, so a refund cannot be issued twice |
 
@@ -150,7 +151,7 @@ The quality rank is my starting judgement and should be revised with our own eva
 |---|---|---|
 | `rpm:{key_id}` | sorted set | Request times in the last 60 s |
 | `budget:{team_id}:{yyyymm}` | hash: `inr`, `tokens` | Spend plus in-flight reservations |
-| `traces`, `shadow_jobs`, `eval_jobs` | streams | Work for the worker |
+| `traces` | stream | Traces on their way to the worker |
 
 ## 5. Routing
 
@@ -343,21 +344,24 @@ only the differences:
 
 ## 11. Observability, evals, agent
 
-**Traces.** Every request makes one trace, including rejected ones. The gateway puts it on a bounded in-memory queue
+**Traces.** Every request with a valid key makes one trace, including rejected ones. A 401 or a malformed body does
+not, because it never reaches the pipeline. The gateway puts it on a bounded in-memory queue
 without waiting; a background task does the `XADD`. If the queue is full or Redis fails, the trace is dropped and
-counted. The worker reads with a consumer group and inserts with `ON CONFLICT (request_id) DO NOTHING`, so a
+counted (`dropped_traces` in `/healthz`). The worker reads with a consumer group and inserts with `ON CONFLICT (request_id) DO NOTHING`, so a
 redelivered message cannot create a duplicate. It acknowledges only after the insert.
 
 **Overhead.** `X-Tomato-Overhead-Ms` = total time − time waiting on providers. Headers are sent before a stream ends,
 so for streams it is measured at the first token. Retry backoff counts as overhead.
 
-**Prompt promotion** updates `prompts.active_version_id`. The gateway caches prompts for 10 s, so a promotion is
+**Prompt promotion** updates `prompts.active_version`. The gateway caches prompts for 10 s, so a promotion is
 live within 10 s without a redeploy.
 
 **Evals.** The worker runs 2 prompt versions × 2 models × every case, through the gateway, with no fallback and no
-cache. It waits on 429s instead of recording them as wrong answers.
+cache. It waits on 429s instead of recording them as wrong answers. Runs are queued in the `eval_runs` table rather than
+in Redis: one insert both saves and queues the run, and a restarted worker continues where it stopped.
 
-**Refund agent.** A plain tool-calling loop, at most 6 steps, using the OpenAI SDK. `issue_refund` re-checks
+**Refund agent.** A plain tool-calling loop, at most 6 steps, using the OpenAI SDK. Its team uses `best_quality`,
+because that order is fixed: with `cheapest` it changed provider in the middle of a conversation. `issue_refund` re-checks
 eligibility in code: the model can request a refund but cannot approve one.
 
 **Shadow traffic.** After responding, the gateway queues a redacted copy for the worker, which calls the candidate
@@ -379,4 +383,5 @@ model. The user never waits for it.
 12. **The RPM limit is per key**, taken from the team. Rejected requests do not count towards it.
 13. **Token budget** defaults to 5 million a month.
 14. **A cache hit reports zero usage**, because no tokens were used.
-15. **`USD_TO_INR` defaults to 90.** This is a placeholder; set it to the current rate before submission.
+15. **The agent does not check who owns an order.** Orders are mock data, and there is no customer login.
+16. **`USD_TO_INR` defaults to 90.** This is a placeholder; set it to the current rate before submission.
