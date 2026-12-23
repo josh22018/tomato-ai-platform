@@ -1,0 +1,362 @@
+# Tomato AI Platform: SPEC
+
+An OpenAI-compatible LLM gateway for Tomato's 40 product teams, plus a refund agent that proves it works.
+Build order is in [PLAN.md](PLAN.md). Choices the brief left open are in [Assumptions](#12-assumptions).
+
+## 1. Services
+
+```mermaid
+flowchart LR
+    client[Product teams] --> caddy[Caddy, HTTPS]
+    judge[Admin / judge browser] --> caddy
+    caddy -->|/v1/*| gateway[gateway: data plane]
+    caddy -->|/admin, /api/eval/*| control[control_plane]
+    caddy -->|/agent| agent[refund agent]
+    agent -->|OpenAI SDK| gateway
+    gateway --> groq[Groq]
+    gateway --> gemini[Gemini]
+    gateway -->|config reads, cache| pg[(Postgres + pgvector)]
+    gateway -->|limits, budgets, XADD| redis[(Redis)]
+    control --> pg
+    redis -->|traces, shadow jobs| worker[worker]
+    worker --> pg
+    worker -->|eval calls| gateway
+```
+
+| Service | Does | If it is down |
+|---|---|---|
+| `gateway` | Every LLM call | Product teams are down, so it stays small |
+| `control_plane` | Admin UI, dashboard, prompt registry, eval hooks | LLM calls continue; config is frozen |
+| `worker` | Stores traces, runs evals and shadow calls | LLM calls continue; traces queue in Redis |
+| `agent` | Refund demo | Nothing else is affected |
+
+All Python services share one `pyproject.toml` and one Docker image, started with different commands.
+Alembic migrations run in a one-shot `migrate` container before the others start.
+
+## 2. Public contract
+
+These names are fixed. Contract tests cover each one.
+
+| Item | Behaviour |
+|---|---|
+| `POST /v1/chat/completions` | OpenAI request and response. Supports `stream`, `tools`, `response_format`. SSE ends with `data: [DONE]` |
+| `Authorization: Bearer <key>` | Missing, unknown or revoked key → 401 |
+| `X-Tomato-Chaos: fail-provider=<name>` | That provider fails for this request only |
+| `POST /api/eval/team` | Optional `{"rpm", "budget_inr", "blocked_topics"}` → `{"api_key": "..."}` |
+| `GET /api/eval/providers` | `{"providers": ["groq", "gemini"]}` |
+
+The two eval hooks return 404 unless `EVAL_HOOKS_ENABLED=true`.
+
+Additions of our own, all optional:
+
+| Item | Purpose |
+|---|---|
+| Body field `prompt: {"id", "version"?, "variables"}` | Use a registry prompt as the system message |
+| Request header `X-Tomato-No-Fallback: true` | Eval runs must measure exactly the model they name |
+| Request header `X-Tomato-Cache: bypass` | Eval runs must not measure the cache |
+| Response headers `X-Tomato-Request-Id`, `-Provider`, `-Model`, `-Cache` (`hit`, `miss`, `skip`), `-Overhead-Ms` | Debugging and the load test |
+
+Errors always have this shape: `{"error": {"message", "type", "code"}}`.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `invalid_request` | Malformed body, or `n` other than 1 |
+| 400 | `blocked_topic` | A team guardrail matched |
+| 401 | `invalid_api_key` | Bad key |
+| 429 | `rate_limit_exceeded` | RPM reached; has `Retry-After` |
+| 429 | `budget_exceeded` | ₹ or token budget reached; has `Retry-After` |
+| 502 | `schema_validation_failed` | Output still invalid after one repair |
+| 503 | `all_providers_failed` | Every candidate failed or is unavailable |
+
+## 3. Request lifecycle
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant G as Gateway
+    participant R as Redis
+    participant P as Postgres
+    participant L as Provider
+    participant W as Worker
+    C->>G: POST /v1/chat/completions
+    G->>G: 1. authenticate (10 s in-process cache)
+    G->>R: 2. RPM check
+    G->>G: 3. render prompt, redact PII, check blocked topics
+    G->>R: 4. reserve estimated budget
+    G->>P: 5. semantic cache lookup
+    G->>L: 6. route, retry, fall back
+    L-->>G: tokens
+    G-->>C: tokens
+    Note over C,G: hot path ends at the last byte
+    G->>R: 7. settle budget with reported usage
+    G->>P: 8. store cache entry
+    G->>R: 9. XADD trace
+    W->>P: insert trace
+```
+
+**The hot path ends when the last byte reaches the client.** Steps 7–9 run in a background task.
+
+Why this order:
+
+- **RPM comes first** so rejected traffic is cheap.
+- **Redaction comes before the cache, provider and traces**, so none of them can see raw PII.
+- **Budget comes before the cache**, so an exhausted team gets a 429 even for a repeated question.
+  A cache hit then releases its reservation and costs ₹0.
+
+If the client disconnects, we close the upstream stream and still run steps 7 and 9. The provider's final
+usage never arrives in that case, so tokens are estimated and the trace has `usage_estimated = true`.
+
+## 4. Data model
+
+Postgres. Every table also has `created_at`.
+
+| Table | Columns |
+|---|---|
+| `teams` | id, name, rpm_limit, budget_inr, budget_tokens, blocked_topics (text[]), cache_enabled, cache_threshold, cache_ttl_seconds, cache_max_temperature, is_eval |
+| `api_keys` | id, team_id, key_hash (unique), key_prefix, revoked_at |
+| `routes` | id, team_id, name, strategy, models (text[]), shadow_model, shadow_percent; unique (team_id, name) |
+| `prompts` | id, name (unique), active_version_id |
+| `prompt_versions` | id, prompt_id, version, template; unique (prompt_id, version); never edited |
+| `eval_datasets` | id, name |
+| `eval_cases` | id, dataset_id, variables (jsonb), user_message, expected, check_type (`contains`, `exact`, `json_field`) |
+| `eval_runs` | id, dataset_id, prompt_id, version_a, version_b, models (text[]), status |
+| `eval_results` | id, run_id, case_id, version_id, model, output, passed, latency_ms, cost_inr, error |
+| `cache_entries` | id, team_id, scope_hash, question_literals, embedding vector(384), response (jsonb), expires_at |
+| `traces` | request_id (primary key), team_id, route, provider, model, input_tokens, output_tokens, usage_estimated, cost_inr, latency_ms, first_token_ms, overhead_ms, cache_status, attempts (jsonb: the fallback chain), status_code, error_code, prompt_version_id, redacted_preview |
+| `shadow_results` | id, request_id, primary_model, shadow_model, both outputs (redacted), latencies, costs |
+| `agent_orders`, `agent_refunds` | Mock data. `agent_refunds.order_id` is unique, so a refund cannot be issued twice |
+
+**API keys** look like `tmt_<32 random bytes>` and are shown once. We store SHA-256. A slow hash such as bcrypt
+protects guessable passwords; a 256-bit random key cannot be guessed, and bcrypt would slow every request.
+
+**Models and prices** live in `shared/pricing.py`, so a price change is a reviewed commit.
+Prices were read from the provider docs on 23 Dec 2026, in USD per 1M tokens (input / output):
+
+| Provider | Model | Price | Quality rank |
+|---|---|---|---|
+| gemini | `gemini-3.8-flash` | 0.75 / 3.75, **doubles on 1 Jan 2027** | 1 |
+| groq | `openai/gpt-oss-120b` | 0.33 / 0.71 | 2 |
+| gemini | `gemini-2.5-flash-lite` | 0.10 / 0.40 | 3 |
+| groq | `openai/gpt-oss-20b` | 0.17 / 0.36 | 4 |
+
+The quality rank is my starting judgement and should be revised with our own eval results.
+₹ price = USD price × `USD_TO_INR` (env).
+
+**Redis keys**
+
+| Key | Type | Purpose |
+|---|---|---|
+| `rpm:{key_id}` | sorted set | Request times in the last 60 s |
+| `budget:{team_id}:{yyyymm}` | hash: `inr`, `tokens` | Spend plus in-flight reservations |
+| `traces`, `shadow_jobs`, `eval_jobs` | streams | Work for the worker |
+
+## 5. Routing
+
+A **route** is a named policy owned by a team: a strategy and a list of models. Every team gets a route called
+`default`. New routes must include models from at least two providers, so fallback is always possible.
+
+**Choosing the route from the `model` field:**
+
+1. It is one of the team's route names → use that route.
+2. It is a model in our catalogue → try that model first, then the `default` route's order.
+3. Anything else, including `auto` → use `default`.
+
+**Ordering the route's models:**
+
+| Strategy | Sort by |
+|---|---|
+| `cheapest` | Estimated input tokens × input price + expected output tokens × output price |
+| `fastest` | EWMA latency: `new = 0.2 × sample + 0.8 × old`. Streaming (time to first token) and non-streaming (total time) are tracked separately. A model with no sample in the last 5 minutes sorts first, so it is measured again |
+| `best_quality` | Static quality rank |
+
+**Trying the models:**
+
+```text
+for model in ordered_models:
+    skip if its provider already failed in this request
+    skip if the model is cooling down after a 429
+    skip if the provider's breaker does not allow a request
+
+    for attempt in 1..2:
+        call the provider
+        success            -> record success, return
+        429                -> cool this model down for Retry-After; next model
+        5xx or timeout     -> record breaker failure; back off and retry once,
+                              then mark the provider failed; next model
+        401, 403, 404      -> our configuration is wrong; mark provider failed; next model
+        other 4xx          -> the client's request is wrong; return it, no fallback
+return 503 all_providers_failed
+```
+
+- **Backoff** is exponential with full jitter: `sleep(random(0, min(2 s, 0.2 s × 2^attempt)))`.
+- **429s** are retried on the same model only if `Retry-After` is at most 1 s. Otherwise waiting costs more than moving on.
+- **Timeouts:** connect 3 s, first token 10 s, gap between tokens 15 s, non-streaming call 30 s, whole request 45 s.
+
+**Streaming.** We hold back the 200 response until the first chunk that carries content, a tool call or reasoning.
+Before that point, any failure falls back invisibly. After it, the client has partial text that another model
+cannot continue, so we send one SSE `error` event, then `[DONE]`.
+
+**Chaos header.** The named provider raises a simulated 503 before any network call. It skips retries and the
+breaker, moves straight to the next provider, and bypasses the cache so the fallback really runs. The trace
+records it as `chaos`. An unknown provider name is ignored.
+
+## 6. Circuit breaker
+
+One per provider.
+
+```mermaid
+stateDiagram-v2
+    [*] --> CLOSED
+    CLOSED --> OPEN: 5 failures within 30 s
+    OPEN --> HALF_OPEN: 20 s cooldown has passed
+    HALF_OPEN --> CLOSED: the probe succeeds
+    HALF_OPEN --> OPEN: the probe fails
+```
+
+- **Counts as failure:** 5xx, timeouts and connection errors.
+- **Does not count:** client 4xx, chaos failures, and 429. A 429 means one model's quota is used up while the
+  provider is healthy, so it cools down only that model.
+- **HALF_OPEN** admits one probe; other requests skip the provider. A cancelled probe frees the slot.
+- **State is in the gateway process's memory.** We run one gateway process, so this is correct and adds no network
+  call. With several replicas, each would discover an outage for itself.
+
+## 7. Limits and budgets
+
+**RPM** is a sliding 60 s window in a Redis sorted set, run as one Lua script so concurrent requests cannot
+both take the last slot. A fixed window would allow double the limit across a minute boundary.
+`Retry-After` is the time until the oldest request leaves the window.
+
+**Budgets** use reserve, then settle:
+
+1. Estimate input tokens (characters ÷ 4) and output tokens (`max_tokens`, or 256 if absent).
+2. A Lua script rejects the request if `spent + estimate > budget`; otherwise it adds the estimate.
+   Without this reservation, 50 concurrent requests could all pass a check that only one should.
+3. Afterwards, add `actual − estimate`, using the provider's reported usage.
+
+We always send `stream_options.include_usage` upstream, and forward the usage chunk only if the client asked for it.
+Overspend is limited to the estimation error of requests in flight. Repair calls are charged to the team.
+Budgets reset on the 1st of each month, IST; `Retry-After` is the time until then.
+
+**If Redis is down, we allow the request** and count it. A limiter outage must not become an LLM outage. The cost
+is that limits are not enforced meanwhile.
+
+## 8. Semantic cache
+
+**Scope key.** Only entries with an identical scope are ever compared:
+
+```text
+scope_hash = sha256(team_id, route or pinned model, system prompt, all messages before the last,
+                    temperature, top_p, max_tokens, seed, stop, response_format)
+```
+
+`stream` is left out on purpose, so streaming and non-streaming requests share entries.
+
+**Lookup.** Embed the last user message, then:
+
+```sql
+SELECT response, 1 - (embedding <=> :question) AS similarity
+FROM cache_entries
+WHERE team_id = :team AND scope_hash = :scope
+  AND question_literals = :literals AND expires_at > now()
+ORDER BY embedding <=> :question LIMIT 1
+```
+
+It is a hit if `similarity >= threshold` (default 0.95).
+
+**Why `question_literals`.** "Status of order 1234" and "status of order 1235" have nearly identical embeddings but
+different answers. We extract numbers, IDs containing digits, and negations (`not`, `never`, `without`...), and
+require an exact match. A threshold alone cannot satisfy "never serve a wrong answer".
+Similar wording with a different meaning ("enable" and "disable") remains a risk. Phase 2 measures the threshold
+on labelled question pairs and records the results.
+
+**Skipped when:** tools are present, the last message is not from the user, temperature is above the team's maximum
+(default 0), or the chaos or bypass header is set.
+
+**Stored only when:** the response finished with `stop` and passed schema validation if there was a schema.
+
+**No vector index.** The B-tree index on `(team_id, scope_hash)` leaves few rows, so an exact scan is fast. An
+approximate index filters after searching and could miss valid entries.
+
+## 9. Guardrails
+
+**PII redaction** replaces matches with `[EMAIL]`, `[PAN]`, `[AADHAAR]` or `[PHONE]`.
+
+- It covers message text, text parts, tool results, and tool-call arguments. Arguments are parsed as JSON and
+  redacted value by value, so they stay valid JSON.
+- `user` and `metadata` are not forwarded.
+- A logging filter applies the same redactor to every log line.
+- Redaction is one-way. The model and the client's answer see the placeholder.
+
+**Blocked topics** use a case-insensitive whole-phrase match on user messages. It is predictable and easy to explain,
+but blocking `politics` does not catch "who should I vote for?". In Phase 2 I will test embedding similarity as a
+second check, and add it only if it separates labelled examples cleanly.
+
+**JSON schema**
+
+1. Call the provider without streaming, even if the client asked to stream, because output must be complete to validate.
+2. Validate with `jsonschema`.
+3. On failure, make one repair call containing the invalid output and the validation error.
+4. Still invalid → 502 `schema_validation_failed`.
+5. If the client asked to stream, replay the valid result as SSE.
+
+A response that contains tool calls is not a final answer, so it is not validated.
+
+## 10. Provider adapters
+
+```python
+class Provider(Protocol):
+    name: str
+    async def complete(self, request: ChatRequest, model: str) -> ChatResponse: ...
+    def stream(self, request: ChatRequest, model: str) -> AsyncIterator[ChatChunk]: ...
+```
+
+Both providers speak the OpenAI format, so an adapter handles only the differences:
+
+| Provider | Difference | Handling |
+|---|---|---|
+| Groq | Returns 400 for `logprobs`, `top_logprobs`, `logit_bias`, `messages[].name` | Remove them |
+| Groq | Structured output does not work with streaming or tools | Streaming: see section 9. Tools: put the schema in the system message |
+| Gemini | Gemini 3 models attach thought signatures to tool calls and expect them back | Pass them through to the client |
+| Both | Tool history created by one provider may be replayed to the other after a fallback | Remove or fill in provider-specific fields |
+| mock | Fixed latency, fake tokens | Exists only if `MOCK_PROVIDER_ENABLED=true`; never listed by `/api/eval/providers` |
+
+**To verify with real keys at the start of Phase 1**, because I found no clear documentation:
+
+- Where the thought signature sits in Gemini's OpenAI-format `tool_calls`, and what happens if it is missing.
+- Whether Groq returns streaming usage through `stream_options.include_usage`.
+- Whether Gemini accepts a raw `json_schema` response format.
+
+## 11. Observability, evals, agent
+
+**Traces.** Every request makes one trace, including rejected ones. The gateway puts it on a bounded in-memory queue
+without waiting; a background task does the `XADD`. If the queue is full or Redis fails, the trace is dropped and
+counted. The worker reads with a consumer group and inserts with `ON CONFLICT (request_id) DO NOTHING`, so a
+redelivered message cannot create a duplicate. It acknowledges only after the insert.
+
+**Overhead.** `X-Tomato-Overhead-Ms` = total time − time waiting on providers. Headers are sent before a stream ends,
+so for streams it is measured at the first token. Retry backoff counts as overhead.
+
+**Prompt promotion** updates `prompts.active_version_id`. The gateway caches prompts for 10 s, so a promotion is
+live within 10 s without a redeploy.
+
+**Evals.** The worker runs 2 prompt versions × 2 models × every case, through the gateway, with no fallback and no
+cache. It waits on 429s instead of recording them as wrong answers.
+
+**Refund agent.** A plain tool-calling loop, at most 6 steps, using the OpenAI SDK. `issue_refund` re-checks
+eligibility in code: the model can request a refund but cannot approve one.
+
+**Shadow traffic.** After responding, the gateway queues a redacted copy for the worker, which calls the candidate
+model. The user never waits for it.
+
+## 12. Assumptions
+
+1. **Git:** this folder is its own repository, separate from the one at `~/Desktop`.
+2. **No `temperature` sent** is treated as cacheable. Only an explicit value above the limit skips the cache.
+3. **Budgets are monthly**, and `budget_inr` in the eval hook means the monthly budget.
+4. **Eval teams** default to 60 RPM and ₹20, because that endpoint is public and spends real money.
+5. **Provider names** come from `ENABLED_PROVIDERS`, so the control plane never needs provider keys.
+6. **The chaos header is always available.** It affects only the caller's own request.
+7. **Config changes, including key revocation, take up to 10 s** to reach the gateway.
+8. **Prompts are shared** across teams. Teams own keys, routes, budgets and cache entries.
+9. **Admin UI** has one login from env and a signed, `SameSite=Strict` session cookie. No roles.
+10. **`USD_TO_INR` defaults to 90.** This is a placeholder; set it to the current rate before submission.
