@@ -16,3 +16,6 @@ services:
   control_plane:
     environment:
       EVAL_HOOKS_ENABLED: "true"
+
+  caddy:
+    ports: !override ["80:80"] # plain HTTP only; port 443 is already in use on GitHub's CI machines
