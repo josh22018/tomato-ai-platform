@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Refund agent · Tomato AI</title>
+  <link rel="stylesheet" href="/admin/static/style.css">
+  <style>
+    #chat { min-height: 260px; display: flex; flex-direction: column; gap: 10px; }
+    #chat div { max-width: 85%; padding: 8px 12px; border-radius: 10px; white-space: pre-wrap; background: var(--page); }
+    #chat .user { align-self: flex-end; border: 1px solid var(--line); }
+    #chat .tool { font: 13px ui-monospace, monospace; color: var(--muted); padding: 0 12px; background: none; }
+    #form { display: flex; gap: 8px; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="title-row"><h1>🍅 Refund agent</h1><a href="/admin">Dashboard</a></div>
+    <div class="columns">
+      <section class="card">
+        <div id="chat" aria-live="polite"><div>Hi! Tell me your order ID and what went wrong.</div></div>
+        <form id="form"><input id="text" maxlength="2000" required aria-label="Message" placeholder="I want a refund for ORD-1001, the food was cold"><button>Send</button></form>
+      </section>
+      <section class="card">
+        <div class="title-row"><h2>Mock orders</h2><button id="reset" class="quiet">Undo refunds</button></div>
+        <table id="orders"></table>
+      </section>
+    </div>
+  </main>
+  <script>
+    const chat = document.getElementById("chat");
+    const text = document.getElementById("text");
+    const button = document.querySelector("#form button");
+    const messages = [];
+
+    // textContent, never innerHTML: the model's words must not become HTML.
+    function show(content, className) {
+      const line = document.createElement("div");
+      line.className = className;
+      line.textContent = content;
+      chat.append(line);
+      line.scrollIntoView({ block: "nearest" });
+      return line;
+    }
+
+    async function loadOrders() {
+      const orders = await (await fetch("/agent/orders")).json();
+      const table = document.getElementById("orders");
+      table.innerHTML = "<tr><th>Order</th><th>Item</th><th class='num'>Amount</th><th>State</th></tr>";
+      for (const order of orders) {
+        const row = table.insertRow();
+        const delivered = order.delivered_days_ago === null ? "on the way" : `delivered ${order.delivered_days_ago} days ago`;
+        for (const value of [order.id, order.item, `₹${order.amount_inr}`, order.refunded ? "refunded" : delivered])
+          row.insertCell().textContent = value;
+        row.cells[2].className = "num";
+      }
+    }
+
+    document.getElementById("form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      messages.push({ role: "user", content: text.value });
+      show(text.value, "user");
+      text.value = "";
+      button.disabled = true;
+      const waiting = show("Thinking…", "tool");
+      try {
+        const response = await fetch("/agent/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages: messages.slice(-29) }),
+        });
+        const reply = await response.json();
+        if (!response.ok) throw new Error(reply.error.message);
+        for (const call of reply.tool_calls)
+          show(`${call.name}(${call.arguments}) → ${JSON.stringify(call.result)}`, "tool");
+        show(reply.text, "agent");
+        messages.push({ role: "assistant", content: reply.text });
+      } catch (error) {
+        messages.pop();
+        show(error.message, "bad");
+      }
+      waiting.remove();
+      button.disabled = false;
+      text.focus();
+      loadOrders();
+    });
+
+    document.getElementById("reset").addEventListener("click", async () => {
+      await fetch("/agent/reset", { method: "POST" });
+      loadOrders();
+    });
+    loadOrders();
+  </script>
+</body>
+</html>
