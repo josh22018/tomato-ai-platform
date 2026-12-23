@@ -26,8 +26,13 @@ async def create_team_with_key(
     budget_inr: Decimal,
     blocked_topics: list[str],
     is_eval: bool = False,
+    api_key: str | None = None,
+    strategy: str = "cheapest",
 ) -> str:
-    """Create a team, its default route and one key. Returns the key, which is never readable again."""
+    """Create a team, its default route and one key. Returns the key, which is never readable again.
+
+    A new key is generated unless `api_key` is given.
+    """
     team = Team(
         name=name,
         rpm_limit=rpm_limit,
@@ -38,8 +43,8 @@ async def create_team_with_key(
     session.add(team)
     await session.flush()  # assigns team.id
 
-    api_key = generate_api_key()
+    api_key = api_key or generate_api_key()
     session.add(ApiKey(team_id=team.id, key_hash=hash_api_key(api_key), key_prefix=api_key[:10]))
-    session.add(Route(team_id=team.id, name="default", strategy="cheapest", models=DEFAULT_ROUTE_MODELS))
+    session.add(Route(team_id=team.id, name="default", strategy=strategy, models=DEFAULT_ROUTE_MODELS))
     await session.commit()
     return api_key

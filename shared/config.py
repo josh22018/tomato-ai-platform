@@ -2,6 +2,8 @@
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+TRACE_STREAM = "traces"  # Redis stream: gateway -> worker
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -16,8 +18,22 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
 
+    # Used by the control plane.
+    admin_password: str = ""
+    session_secret: str = ""
+    site_address: str = ":80"
+
+    # Used by the worker and the agent, which call the gateway like any other team.
+    gateway_url: str = "http://localhost/v1"
+    eval_runner_api_key: str = ""
+    agent_api_key: str = ""
+
     mock_provider_enabled: bool = False
     eval_hooks_enabled: bool = False
+
+    def uses_https(self) -> bool:
+        """Caddy serves HTTPS when SITE_ADDRESS is a domain, and plain HTTP when it is ":80"."""
+        return not self.site_address.startswith((":", "http://"))
 
     def provider_names(self) -> list[str]:
         """The real providers. The mock is deliberately never listed."""

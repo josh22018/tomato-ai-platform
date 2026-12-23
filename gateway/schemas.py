@@ -34,6 +34,14 @@ class Message(BaseModel):
     tool_call_id: str | None = None
 
 
+class PromptReference(BaseModel):
+    """Our own addition to the OpenAI format: use a prompt from the registry as the system message."""
+
+    id: str  # the prompt's name
+    version: int | None = None  # the active version if omitted
+    variables: dict[str, str | int | float] = {}
+
+
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -42,6 +50,7 @@ class ChatRequest(BaseModel):
     stream: bool | None = False
     stream_options: dict[str, Any] | None = None
     n: Literal[1] | None = None
+    prompt: PromptReference | None = None
     max_tokens: int | None = Field(default=None, ge=1)
     max_completion_tokens: int | None = Field(default=None, ge=1)
 

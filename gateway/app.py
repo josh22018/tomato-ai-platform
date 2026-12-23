@@ -1,5 +1,6 @@
 """The gateway: POST /v1/chat/completions."""
 
+import json
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -18,6 +19,7 @@ from gateway.cache import CachedAnswer, SemanticCache, build_cache_key
 from gateway.dispatcher import Dispatcher, StartedStream
 from gateway.guardrails import add_repair_request, check_blocked_topics, check_output, read_output_schema
 from gateway.limits import Limiter
+from gateway.prompts import PromptStore, render_prompt
 from gateway.providers.base import Provider, ProviderError
 from gateway.providers.gemini import GeminiProvider
 from gateway.providers.groq import GroqProvider
@@ -32,7 +34,8 @@ from gateway.responses import (
     to_event,
 )
 from gateway.routing import choose_models, estimate_tokens
-from gateway.schemas import ChatRequest
+from gateway.schemas import ChatRequest, Message
+from gateway.traces import TraceSender
 from shared.config import Settings, settings
 from shared.errors import ApiError, install_error_handlers
 from shared.pricing import MODELS, cost_inr
@@ -88,8 +91,12 @@ async def lifespan(app: FastAPI):
         app.state.dispatcher = Dispatcher(build_providers(settings, http_client))
         app.state.limiter = Limiter(redis)
         app.state.cache = SemanticCache()
+        app.state.prompts = PromptStore()
+        app.state.traces = TraceSender(redis)
+        app.state.traces.start()
         yield
         await wait_for_background_work()
+        await app.state.traces.stop()
     await redis.aclose()
 
 
@@ -101,7 +108,7 @@ app.add_middleware(ArrivalTimeMiddleware)
 
 @app.get("/healthz")
 async def healthz() -> dict:
-    return {"status": "ok"}
+    return {"status": "ok", "dropped_traces": app.state.traces.dropped}
 
 
 @app.post("/v1/chat/completions")
@@ -111,21 +118,30 @@ async def chat_completions(
     team: TeamContext = Depends(authenticate),
     x_tomato_chaos: str = Header(default=""),
     x_tomato_cache: str = Header(default=""),
+    x_tomato_no_fallback: str = Header(default=""),
 ):
     record = RequestRecord(team=team, started=request.state.arrived_at)
     chaos_provider = parse_chaos_header(x_tomato_chaos)
     # A chaos request must really exercise fallback, so it never uses the cache.
     use_cache = team.cache_enabled and chaos_provider is None and x_tomato_cache.lower() != "bypass"
     try:
-        return await answer_request(body, record, chaos_provider, use_cache)
+        return await answer_request(
+            body, record, chaos_provider, use_cache, allow_fallback=x_tomato_no_fallback.lower() != "true"
+        )
     except Exception as error:
-        record.status = error.code if isinstance(error, ApiError) else "internal_error"
+        is_known = isinstance(error, ApiError)
+        record.status = error.code if is_known else "internal_error"
+        record.status_code = error.status_code if is_known else 500
         run_in_background(finish(record))
         raise
 
 
 async def answer_request(
-    body: ChatRequest, record: RequestRecord, chaos_provider: str | None, use_cache: bool
+    body: ChatRequest,
+    record: RequestRecord,
+    chaos_provider: str | None,
+    use_cache: bool,
+    allow_fallback: bool,
 ) -> Response:
     """The hot path. The steps are in the order given in SPEC section 3."""
     team = record.team
@@ -135,7 +151,13 @@ async def answer_request(
 
     # 1. Limits and guardrails, cheapest first.
     await limiter.check_rpm(team.key_id, team.rpm_limit)
+    if body.prompt:
+        version = await app.state.prompts.get(body.prompt.id, body.prompt.version)
+        system_text = render_prompt(version.template, body.prompt.variables)
+        body.messages.insert(0, Message(role="system", content=system_text))
+        record.prompt = f"{body.prompt.id} v{version.version}"
     payload = body.to_provider_payload()  # PII is removed here
+    record.note_question(payload)
     check_blocked_topics(payload["messages"], team.blocked_topics)
     schema = read_output_schema(payload)
 
@@ -148,6 +170,8 @@ async def answer_request(
         dispatcher.latencies,
         available_providers=set(dispatcher.providers),
     )
+    if not allow_fallback:
+        models = models[:1]
     record.estimated_input_tokens, estimated_output_tokens = estimate_tokens(payload)
     estimated_inr = (
         cost_inr(models[0], record.estimated_input_tokens, estimated_output_tokens) if models else 0
@@ -178,6 +202,7 @@ async def answer_request(
         response = await complete_with_schema(dispatcher, payload, models, chaos_provider, schema, record)
     elif body.stream:
         record.model, stream = await dispatcher.start_stream(payload, models, chaos_provider, record.attempts)
+        record.note_first_token()
         events = send_stream(dispatcher, stream, record, body.wants_usage_chunk())
         headers = {**record.response_headers(), **SSE_HEADERS}
         return StreamingResponse(events, media_type="text/event-stream", headers=headers)
@@ -242,18 +267,19 @@ async def send_stream(
         async for chunk in stream.remaining_chunks:
             yield chunk
 
-    record.status = "client_disconnected"  # replaced below unless we are cancelled
+    # Replaced below unless we are cancelled. 499 is the usual code for "client closed the connection".
+    record.status, record.status_code = "client_disconnected", 499
     try:
         async for chunk in all_chunks():
             record.note_chunk(chunk)
             if event := chunk_to_event(chunk, record.request_id, record.model, client_wants_usage):
                 yield event
-        record.status = "ok"
+        record.status, record.status_code = "ok", 200
         yield "data: [DONE]\n\n"
     except ProviderError as error:
         logger.warning("stream failed after the first token: %s", error.message)
         dispatcher.breakers[MODELS[record.model].provider].record_failure(Admission.NORMAL)
-        record.status = "stream_interrupted"
+        record.status, record.status_code = "stream_interrupted", 502
         message = "The provider failed while streaming. The answer is incomplete."
         yield to_event(ApiError(502, message, "api_error", "stream_interrupted").body())
         yield "data: [DONE]\n\n"
@@ -264,18 +290,22 @@ async def send_stream(
 
 
 async def finish(record: RequestRecord, stream: StartedStream | None = None) -> None:
-    """Runs after the response: close the provider connection, settle the budget, fill the cache, log."""
+    """Runs after the response: close the connection, settle the budget, send the trace, fill the cache."""
+    record.note_end()
     if stream:
         await stream.remaining_chunks.aclose()
     if record.reservation:
         tokens = record.input_tokens + record.output_tokens
         await app.state.limiter.settle_budget(record.reservation, record.cost_inr, tokens)
 
+    trace = record.to_trace()
+    app.state.traces.send(trace)
+    logger.info(json.dumps(trace))
+
     is_complete_answer = record.status == "ok" and record.finish_reason == "stop" and record.answer_text
     if record.cache_status == "miss" and is_complete_answer:
         answer = CachedAnswer(record.answer_text, record.model)
         await app.state.cache.store(record.cache_key, answer, record.team.cache_ttl_seconds)
-    record.log()
 
 
 def parse_chaos_header(value: str) -> str | None:
