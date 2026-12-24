@@ -3,6 +3,9 @@ x-python-service: &python-service
   build: .
   image: tomato-platform
   restart: unless-stopped
+  logging: # without a limit, logs slowly fill the disk
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
 
 x-database-url: &database-url
   DATABASE_URL: postgresql+asyncpg://tomato:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/tomato
