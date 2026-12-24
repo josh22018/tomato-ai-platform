@@ -5,7 +5,7 @@ from datetime import datetime
 
 from redis.asyncio import Redis
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DataError, IntegrityError, InterfaceError
 
 from shared.config import TRACE_STREAM
 from shared.database import open_session
@@ -15,6 +15,9 @@ from worker.streams import consume
 logger = logging.getLogger("worker.traces")
 
 BATCH_SIZE = 100
+# The row itself is bad, so trying again cannot help. Any other error, such as a Postgres restart, is
+# passed on to consume(), which reads the same traces again.
+BAD_ROW_ERRORS = (DataError, IntegrityError, InterfaceError)
 
 
 async def consume_traces(redis: Redis) -> None:
@@ -25,14 +28,14 @@ async def store(traces: list[dict]) -> None:
     rows = [{**trace, "created_at": datetime.fromisoformat(trace["created_at"])} for trace in traces]
     try:
         await insert_rows(rows)
-    except DBAPIError as error:
-        if error.connection_invalidated or len(rows) == 0:
+    except BAD_ROW_ERRORS as error:
+        if error.connection_invalidated:
             raise
         # One bad row fails the whole batch, so insert them one by one and skip only the bad one.
         for row in rows:
             try:
                 await insert_rows([row])
-            except DBAPIError as row_error:
+            except BAD_ROW_ERRORS as row_error:
                 if row_error.connection_invalidated:
                     raise
                 logger.error("skipped trace %s: %s", row["request_id"], type(row_error.orig).__name__)

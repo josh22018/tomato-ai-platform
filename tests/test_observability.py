@@ -1,11 +1,14 @@
 import asyncio
+from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy.exc import DataError, OperationalError
 
 from control_plane.chart import LatencyBucket, build_chart, round_up
 from gateway.app import connect_to_redis
 from gateway.prompts import render_prompt
 from gateway.traces import TraceSender
+from worker import trace_consumer
 from worker.eval_runner import is_correct
 
 
@@ -45,3 +48,27 @@ def test_eval_checks():
     assert not is_correct("exact", "It is a refund", "refund")
     assert is_correct("contains", "It is a REFUND", "refund")
     assert not is_correct("exact", "", "refund")
+
+
+async def test_only_a_bad_trace_is_skipped(monkeypatch):
+    stored = []
+
+    async def insert_rows(rows):
+        if any(row["request_id"] == "bad" for row in rows):
+            raise DataError("INSERT", {}, ValueError("bad value"))
+        stored.extend(row["request_id"] for row in rows)
+
+    monkeypatch.setattr(trace_consumer, "insert_rows", insert_rows)
+    now = datetime.now(UTC).isoformat()
+    await trace_consumer.store([{"request_id": name, "created_at": now} for name in ("a", "bad", "b")])
+    assert stored == ["a", "b"]
+
+
+async def test_traces_are_kept_for_a_retry_when_postgres_is_down(monkeypatch):
+    async def insert_rows(rows):
+        raise OperationalError("INSERT", {}, ConnectionError("Postgres is restarting"))
+
+    monkeypatch.setattr(trace_consumer, "insert_rows", insert_rows)
+    trace = {"request_id": "a", "created_at": datetime.now(UTC).isoformat()}
+    with pytest.raises(OperationalError):  # so consume() does not acknowledge it
+        await trace_consumer.store([trace])

@@ -23,8 +23,8 @@ async def run_evals() -> None:
                     await execute_run(run, client)
                 else:
                     await asyncio.sleep(2)
-            except (SQLAlchemyError, OSError) as error:
-                logger.warning("will retry in 2 s: %s", type(error).__name__)
+            except* (SQLAlchemyError, OSError) as errors:  # except*: a TaskGroup raises errors as a group
+                logger.warning("will retry in 2 s: %s", type(errors.exceptions[0]).__name__)
                 await asyncio.sleep(2)
 
 
@@ -39,7 +39,11 @@ async def execute_run(run: EvalRun, client: httpx.AsyncClient) -> None:
     await set_status(run.id, "running")
     async with open_session() as session:
         prompt = await session.get(Prompt, run.prompt_id)
-        cases = (await session.scalars(select(EvalCase).where(EvalCase.dataset_id == run.dataset_id))).all()
+        cases = (
+            await session.scalars(
+                select(EvalCase).where(EvalCase.dataset_id == run.dataset_id).order_by(EvalCase.id)
+            )
+        ).all()
         results = (await session.scalars(select(EvalResult).where(EvalResult.run_id == run.id))).all()
     finished = {(result.case_id, result.version, result.model) for result in results}
 
@@ -57,7 +61,11 @@ async def execute_run(run: EvalRun, client: httpx.AsyncClient) -> None:
                     answer = await ask_gateway(client, body)
                     await save_result(run.id, case, version, model, answer)
 
-    await asyncio.gather(*[run_model(model) for model in run.models])
+    # If one model's task fails, a TaskGroup stops the other too. With gather it would continue in the
+    # background while the run starts again, and make the same calls twice.
+    async with asyncio.TaskGroup() as tasks:
+        for model in run.models:
+            tasks.create_task(run_model(model))
     await set_status(run.id, "done")
 
 
