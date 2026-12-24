@@ -2,7 +2,7 @@
 
 An OpenAI-compatible LLM gateway: one API over Groq and Gemini, with routing, retries, fallback, circuit
 breakers, budgets, guardrails and a semantic cache. Design: [SPEC.md](SPEC.md). Plan: [PLAN.md](PLAN.md).
-Trade-offs and limits: [ARCHITECTURE.md](ARCHITECTURE.md). Code walkthrough: [docs/NOTES.md](docs/NOTES.md).
+Trade-offs and limits: [ARCHITECTURE.md](ARCHITECTURE.md). Deployment and backups: [docs/DEPLOY.md](docs/DEPLOY.md). Code walkthrough: [docs/NOTES.md](docs/NOTES.md).
 
 ## Setup
 
@@ -52,6 +52,7 @@ docker compose -f docker-compose.yml -f docker-compose.test.yml up -d --build --
   gateway control_plane worker agent fake_upstream caddy
 CONTRACT_BASE_URL=http://localhost TEST_REDIS_URL=redis://localhost:56379/1 uv run pytest
 
+uv run python -m scripts.check_live https://your-domain   # checks a deployed platform; about 15 LLM calls
 uv run python -m scripts.measure_cache   # why the cache checks words as well as similarity
 ```
 
@@ -87,7 +88,7 @@ uv run python -m loadtest.run http://localhost
 | M3 Budgets and limits | Built; concurrency tested on real Redis |
 | M4 Semantic cache | Built; tested on real pgvector. Hit rate is on the dashboard |
 | M5 Guardrails | Built; JSON repair tested against a fake upstream |
-| M6 Prompt registry and evals | Built; accuracy numbers need the real providers |
+| M6 Prompt registry and evals | Built, with 30 test cases; accuracy numbers need the real providers |
 | M7 Observability | Built; tested with the worker killed |
 | M8 Reference agent | Built; tested against a fake upstream |
 | G1 Admin UI | Built; tested from creating a team to revoking its key |
@@ -105,3 +106,4 @@ Not deployed yet.
 | 23 Dec 2026 | Claude Code (Opus 5.6) | Wrote Phase 2: limits, guardrails, cache, their tests, and the cache measurements |
 | 23 Dec 2026 | Claude Code (Opus 5.6) | Wrote Phase 3: traces, worker, dashboard, prompt registry, evals, refund agent and their tests |
 | 23 Dec 2026 | Claude Code (Opus 5.6) | Wrote Phase 4: admin pages, load test and the fixes it led to, shadow traffic, ARCHITECTURE.md |
+| 24 Dec 2026 | Claude Code (Opus 5.6) | Wrote 30 eval cases, crash tests and the trace fix they led to, cleanup, backup, deploy guide and live check |

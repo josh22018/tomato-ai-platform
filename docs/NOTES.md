@@ -134,3 +134,21 @@ it picks up a change by itself; the two services never call each other.
 
 - *Can it slow down a user?* No. It starts after the response, and it is dropped if the queue is full.
 - *Who pays?* The `eval-runner` team, so an experiment cannot use up a product team's budget.
+
+## After Phase 4: crash tests and deployment
+
+**What happens to an eval run in a crash?** I tested both cases with 120 answers:
+
+| Interruption | Result |
+|---|---|
+| Worker killed after 31 answers | All 120 stored once. The 2 calls that were in flight were made again |
+| Postgres restarted after 35 answers | All 120 stored once |
+
+The Postgres test found a bug: the worker skipped 3 traces, because it took "the database is restarting" for "this
+trace is bad". Now it skips a trace only for errors about the data (`BAD_ROW_ERRORS` in `worker/trace_consumer.py`) and
+reads the others again.
+
+**Cost of one eval run.** 30 cases x 2 versions = 60 calls per model. If your Groq limit is 100 requests a day per
+model, that is one run a day.
+
+**Cleanup** (`worker/cleanup.py`) runs when the worker starts, then once a day.

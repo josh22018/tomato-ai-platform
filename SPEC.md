@@ -353,6 +353,9 @@ redelivered message cannot create a duplicate. It acknowledges only after the in
 **Overhead.** `X-Tomato-Overhead-Ms` = total time − time waiting on providers. Headers are sent before a stream ends,
 so for streams it is measured at the first token. Retry backoff counts as overhead.
 
+**Retention.** The worker deletes traces and shadow results after 35 days, once a day. That is longer than a month
+because the team pages add up this month's spend from traces.
+
 **Prompt promotion** updates `prompts.active_version`. The gateway caches prompts for 10 s, so a promotion is
 live within 10 s without a redeploy.
 
@@ -382,7 +385,8 @@ text, which suits short answers such as labels.
 9. **Admin UI** has one login from env and a signed, `SameSite=Strict` session cookie. No roles.
 10. **Only known request fields are forwarded** (an allowlist in `gateway/schemas.py`). Unknown fields are dropped.
 11. **Reasoning effort defaults to `low`** on models that reason, to limit latency and cost. Clients can override it.
-12. **The RPM limit is per key**, taken from the team. Rejected requests do not count towards it.
+12. **The RPM limit is per key**, taken from the team. Requests that it refuses do not count towards it;
+    requests refused later, for example for a blocked topic, do.
 13. **Token budget** defaults to 5 million a month.
 14. **A cache hit reports zero usage**, because no tokens were used.
 15. **The agent does not check who owns an order.** Orders are mock data, and there is no customer login.

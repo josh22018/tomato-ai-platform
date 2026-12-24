@@ -28,8 +28,8 @@ continue.
 ## One request
 
 1. Check the API key (cached for 10 s).
-2. Fill in the registry prompt, remove personal data, check blocked topics.
-3. Check requests per minute, then reserve the highest possible cost from the budget.
+2. Check requests per minute, fill in the registry prompt, remove personal data, check blocked topics.
+3. Reserve the highest possible cost from the budget.
 4. Look in the cache.
 5. Try models in the order of the team's policy, with retries, circuit breakers and fallback.
 6. Send the answer. Then, in the background: correct the reserved cost, store the answer in the cache, queue the trace.
@@ -78,7 +78,7 @@ Measured today: one gateway process on a laptop, 50 concurrent streams. This lis
    it. Fix: several gateway processes behind Caddy. Limits and budgets are already shared through Redis; the circuit
    breakers would be separate for each process, or move to Redis.
 3. **Embeddings.** They are CPU work inside the gateway. Fix: a separate embedding service.
-4. **The `traces` table.** The dashboard computes percentiles from raw rows, and nothing deletes old ones. Fix: hourly
-   summaries, monthly partitions and a retention period.
+4. **The `traces` table.** The dashboard computes percentiles from raw rows, and we keep 35 days of them. Fix: hourly
+   summaries and monthly partitions.
 5. **Shadow traffic and evals.** The worker makes shadow calls one at a time, so a high percentage would build a queue.
    Fix: more workers, each with its own consumer name.
