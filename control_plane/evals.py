@@ -39,6 +39,7 @@ async def list_evals(request: Request):
         select(EvalDataset, func.count(EvalCase.id))
         .join(EvalCase, EvalCase.dataset_id == EvalDataset.id)
         .group_by(EvalDataset.id)
+        .order_by(EvalDataset.id.desc())  # the newest is preselected
     )
     async with open_session() as session:
         runs = (await session.execute(runs_query)).all()

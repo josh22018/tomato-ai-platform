@@ -96,13 +96,13 @@ def test_promoting_a_prompt_changes_live_requests(admin, key):
 def test_eval_run_compares_versions_and_models(admin):
     page = admin.get("/admin/evals").text
     prompt_id = re.search(r'value="(\d+)">support-triage</option>', page).group(1)
-    dataset_id = re.search(r'value="(\d+)">support-triage \(', page).group(1)
+    dataset_id = re.search(r'value="(\d+)">support-triage-30 \(', page).group(1)
     models = {"model_a": "openai/gpt-oss-20b", "model_b": "gemini-2.5-flash-lite"}
     form = {"dataset_id": dataset_id, "prompt_id": prompt_id, "version_a": 1, "version_b": 2, **models}
     run = admin.post("/admin/evals", data=form)
     assert run.status_code == 200
     page = wait_for(lambda: (p := admin.get(run.url.path).text) and "· done ·" in p and p, seconds=60)
-    assert "32 of 32 answers" in page
+    assert "120 of 120 answers" in page
     assert page.count("<td>v1") == page.count("<td>v2") == 2
 
 
