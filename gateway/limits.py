@@ -20,6 +20,8 @@ logger = logging.getLogger("gateway.limits")
 
 IST = timezone(timedelta(hours=5, minutes=30))
 BUDGET_KEY_LIFETIME_SECONDS = 40 * 24 * 3600  # longer than any month
+ALL_EVAL_TEAMS = "all-eval-teams"
+NO_TOKEN_LIMIT = 10**15
 MICRO = 1_000_000  # rupees are stored as whole millionths, because adding floats drifts
 
 # A sorted set holds the time of each request in the last 60 seconds.
@@ -82,10 +84,16 @@ class Limiter:
             )
 
     async def reserve_budget(
-        self, team_id: int, budget_inr: float, budget_tokens: int, estimated_inr: float, estimated_tokens: int
+        self,
+        owner: int | str,
+        budget_inr: float,
+        budget_tokens: int,
+        estimated_inr: float,
+        estimated_tokens: int,
     ) -> Reservation:
+        """`owner` is a team ID, or ALL_EVAL_TEAMS for the budget that eval teams share."""
         now = datetime.now(IST)
-        key = f"budget:{team_id}:{now:%Y%m}"
+        key = f"budget:{owner}:{now:%Y%m}"
         estimated_micro_inr = to_micro(estimated_inr)
         limits = [to_micro(budget_inr), budget_tokens, BUDGET_KEY_LIFETIME_SECONDS]
         try:
@@ -96,9 +104,10 @@ class Limiter:
             logger.warning("Redis failed, budget not enforced: %s", error)
             return Reservation(key, 0, 0)
         if result != "ok":
+            whose = "The shared" if owner == ALL_EVAL_TEAMS else "Your team's"
             raise ApiError(
                 429,
-                f"Your team's monthly {result} budget is used up, or too low for this request.",
+                f"{whose} monthly {result} budget is used up, or too low for this request.",
                 "insufficient_quota",
                 "budget_exceeded",
                 headers={"Retry-After": str(seconds_until_next_month(now))},

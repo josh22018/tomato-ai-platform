@@ -32,6 +32,8 @@ class Settings(BaseSettings):
 
     mock_provider_enabled: bool = False
     eval_hooks_enabled: bool = False
+    # Anyone can create eval teams, each with its own budget. This is the limit for all of them together.
+    eval_teams_budget_inr: float = 2000.0
 
     def uses_https(self) -> bool:
         """Caddy serves HTTPS when SITE_ADDRESS is a domain, and plain HTTP when it is ":80"."""

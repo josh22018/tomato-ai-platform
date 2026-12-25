@@ -60,6 +60,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       REDIS_URL: redis://redis:6379/0
       USD_TO_INR: ${USD_TO_INR:-90}
+      EVAL_TEAMS_BUDGET_INR: ${EVAL_TEAMS_BUDGET_INR:-2000}
       MOCK_PROVIDER_ENABLED: ${MOCK_PROVIDER_ENABLED:-false}
     depends_on:
       redis: { condition: service_healthy }

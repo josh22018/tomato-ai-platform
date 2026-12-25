@@ -6,7 +6,8 @@ import httpx
 import openai
 import pytest
 
-from agent.loop import MAX_STEPS, run_agent, run_tool
+from agent import app as agent_app
+from agent.loop import MAX_STEPS, AgentReply, run_agent, run_tool
 from agent.refunds import check_rules
 from shared.tables import AgentOrder
 
@@ -82,3 +83,22 @@ async def test_endless_tool_calls_are_stopped():
 )
 async def test_model_mistakes_become_error_results(name, arguments):
     assert "error" in await run_tool({"get_order": fake_get_order}, name, arguments)
+
+
+async def test_one_visitor_cannot_use_up_the_agent(monkeypatch):
+    async def answer(client, conversation):
+        return AgentReply(text="hi")
+
+    monkeypatch.setattr(agent_app, "run_agent", answer)
+    monkeypatch.setattr(agent_app, "MESSAGES_PER_VISITOR_PER_DAY", 2)
+    agent_app.app.state.client = None
+    transport = httpx.ASGITransport(agent_app.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+
+        async def send(address: str) -> int:
+            body = {"messages": [{"role": "user", "content": "hi"}]}
+            response = await client.post("/agent/chat", json=body, headers={"X-Forwarded-For": address})
+            return response.status_code
+
+        assert [await send("1.1.1.1") for _ in range(3)] == [200, 200, 429]
+        assert await send("2.2.2.2") == 200

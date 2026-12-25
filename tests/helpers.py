@@ -4,6 +4,7 @@ from gateway.auth import TeamContext
 from gateway.limits import Reservation
 from gateway.providers.base import ErrorKind, Provider, ProviderError
 from gateway.routing import RoutePolicy
+from shared.errors import ApiError
 from shared.pricing import DEFAULT_ROUTE_MODELS
 
 ANSWER = {
@@ -28,6 +29,7 @@ def make_team(**changes) -> TeamContext:
         "team_name": "test",
         "key_id": 1,
         "routes": {"default": RoutePolicy("default", "cheapest", DEFAULT_ROUTE_MODELS)},
+        "is_eval": False,
         "rpm_limit": 60,
         "budget_inr": 20.0,
         "budget_tokens": 1_000_000,
@@ -45,11 +47,14 @@ class FakeLimiter:
 
     def __init__(self):
         self.settled: list[tuple[float, int]] = []
+        self.empty_budgets: list[int | str] = []
 
     async def check_rpm(self, key_id, rpm_limit):
         pass
 
-    async def reserve_budget(self, team_id, budget_inr, budget_tokens, estimated_inr, estimated_tokens):
+    async def reserve_budget(self, owner, budget_inr, budget_tokens, estimated_inr, estimated_tokens):
+        if owner in self.empty_budgets:
+            raise ApiError(429, "used up", "insufficient_quota", "budget_exceeded")
         return Reservation("budget", 0, 0)
 
     async def settle_budget(self, reservation, actual_inr, actual_tokens):

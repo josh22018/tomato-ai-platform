@@ -20,7 +20,7 @@ from gateway.breaker import Admission
 from gateway.cache import CachedAnswer, SemanticCache, build_cache_key
 from gateway.dispatcher import Dispatcher, StartedStream
 from gateway.guardrails import add_repair_request, check_blocked_topics, check_output, read_output_schema
-from gateway.limits import Limiter
+from gateway.limits import ALL_EVAL_TEAMS, NO_TOKEN_LIMIT, Limiter
 from gateway.prompts import PromptStore, render_prompt
 from gateway.providers.base import Provider, ProviderError
 from gateway.providers.gemini import GeminiProvider
@@ -183,13 +183,13 @@ async def answer_request(
     estimated_inr = (
         cost_inr(models[0], record.estimated_input_tokens, estimated_output_tokens) if models else 0
     )
-    record.reservation = await limiter.reserve_budget(
-        team.team_id,
-        team.budget_inr,
-        team.budget_tokens,
-        estimated_inr,
-        record.estimated_input_tokens + estimated_output_tokens,
-    )
+    estimated_tokens = record.estimated_input_tokens + estimated_output_tokens
+    budgets = [(team.team_id, team.budget_inr, team.budget_tokens)]
+    if team.is_eval:
+        budgets.append((ALL_EVAL_TEAMS, settings.eval_teams_budget_inr, NO_TOKEN_LIMIT))
+    for budget in budgets:
+        # If the second one is refused, finish() gives the first one back.
+        record.reservations.append(await limiter.reserve_budget(*budget, estimated_inr, estimated_tokens))
 
     # 3. Cache.
     if use_cache:
@@ -301,9 +301,9 @@ async def finish(record: RequestRecord, stream: StartedStream | None = None) -> 
     record.note_end()
     if stream:
         await stream.remaining_chunks.aclose()
-    if record.reservation:
+    for reservation in record.reservations:
         tokens = record.input_tokens + record.output_tokens
-        await app.state.limiter.settle_budget(record.reservation, record.cost_inr, tokens)
+        await app.state.limiter.settle_budget(reservation, record.cost_inr, tokens)
 
     trace = record.to_trace()
     app.state.traces.send(trace)

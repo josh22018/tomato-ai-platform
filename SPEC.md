@@ -63,6 +63,7 @@ Errors always have this shape: `{"error": {"message", "type", "code"}}`.
 | 400 | `invalid_request` | Malformed body, or `n` other than 1 |
 | 400 | `blocked_topic` | A team guardrail matched |
 | 400 | `invalid_prompt` | Unknown registry prompt or missing variable |
+| 422 | `model_rejected` | The one allowed model refused, with `X-Tomato-No-Fallback: true` |
 | 401 | `invalid_api_key` | Bad key |
 | 413 | `request_too_large` | Body over 1 MB |
 | 429 | `rate_limit_exceeded` | RPM reached; has `Retry-After` |
@@ -133,14 +134,18 @@ Postgres. Every table also has `created_at`.
 protects guessable passwords; a 256-bit random key cannot be guessed, and bcrypt would slow every request.
 
 **Models and prices** live in `shared/pricing.py`, so a price change is a reviewed commit.
-Prices were read from the provider docs on 23 Dec 2026, in USD per 1M tokens (input / output):
+Prices were read from the provider docs on 25 Dec 2026, in USD per 1M tokens (input / output):
 
 | Provider | Model | Price | Quality rank |
 |---|---|---|---|
 | gemini | `gemini-3.8-flash` | 0.75 / 3.75, **doubles on 1 Jan 2027** | 1 |
 | groq | `openai/gpt-oss-120b` | 0.33 / 0.71 | 2 |
-| gemini | `gemini-2.5-flash-lite` | 0.10 / 0.40 | 3 |
-| groq | `openai/gpt-oss-20b` | 0.17 / 0.36 | 4 |
+| gemini | `gemini-3.5-flash-lite` | 0.30 / 2.50 | 3 |
+| gemini | `gemini-2.5-flash-lite` | 0.10 / 0.40 | 4 |
+| groq | `openai/gpt-oss-20b` | 0.17 / 0.36 | 5 |
+
+Google gives access to `gemini-2.5-flash-lite` only to accounts that used Gemini 2.5 before. If ours is refused, the
+gateway moves on to the next model. The price change on 1 January is already in the code and applies by itself.
 
 The quality rank is my starting judgement and should be revised with our own eval results.
 ₹ price = USD price × `USD_TO_INR` (env).
@@ -150,7 +155,7 @@ The quality rank is my starting judgement and should be revised with our own eva
 | Key | Type | Purpose |
 |---|---|---|
 | `rpm:{key_id}` | sorted set | Request times in the last 60 s |
-| `budget:{team_id}:{yyyymm}` | hash: `inr`, `tokens` | Spend plus in-flight reservations |
+| `budget:{team_id}:{yyyymm}`, `budget:all-eval-teams:{yyyymm}` | hash: `inr`, `tokens` | Spend plus in-flight reservations |
 | `traces` | stream | Traces on their way to the worker |
 
 ## 5. Routing
@@ -187,12 +192,16 @@ for model in ordered_models:
         5xx, no connection -> record breaker failure; back off and retry once,
                               then mark the provider failed; next model
         timeout            -> record breaker failure; mark the provider failed; next model
-        401, 403           -> our API key is wrong; mark the provider failed; next model
-        404, 413           -> this model is retired or the prompt is too long for it; next model
-        other 4xx          -> the client's request is wrong; return it, no fallback
+        401                -> our API key is wrong; mark the provider failed; next model
+        403, 404, 413      -> we may not use this model, it is retired, or the prompt is too long; next model
+        other 4xx          -> remember the refusal; mark the provider failed; next model
+if a provider refused the request: return that 400
 return 503 all_providers_failed
 ```
 
+- **A 400 goes to one more provider** before the client sees it, because providers accept different things, such as each
+  other's tool calls. A request that really is wrong costs one extra call, which providers do not charge for.
+- **Without fallback** (`X-Tomato-No-Fallback: true`), a refused model gives 422 `model_rejected`, not 503.
 - **Backoff** is exponential with full jitter: `sleep(random(0, min(2 s, 0.2 s × 2^attempt)))`.
 - **429s** are retried on the same model only if `Retry-After` is at most 1 s. Otherwise waiting costs more than moving on.
 - **If every remaining model is cooling down** and one is ready within 5 s, wait for it and make one more pass.
@@ -338,7 +347,8 @@ only the differences:
 
 **Still to verify with real keys** (Phase 1 was built against a fake upstream), because I found no clear documentation:
 
-- Where the thought signature sits in Gemini's OpenAI-format `tool_calls`, and what happens if it is missing.
+- Where the thought signature sits in Gemini's OpenAI-format `tool_calls`. Google documents our placeholder value, and
+  that a missing signature is a 400, but shows the field only in its own format.
 - Whether Groq returns streaming usage through `stream_options.include_usage`.
 - Whether Gemini accepts a raw `json_schema` response format.
 
@@ -377,7 +387,8 @@ text, which suits short answers such as labels.
 1. **Git:** this folder is its own repository, separate from the one at `~/Desktop`.
 2. **No `temperature` sent** is treated as cacheable. Only an explicit value above the limit skips the cache.
 3. **Budgets are monthly**, and `budget_inr` in the eval hook means the monthly budget.
-4. **Eval teams** default to 60 RPM and ₹20, because that endpoint is public and spends real money.
+4. **Eval teams** default to 60 RPM and ₹20, because that endpoint is public and spends real money. Anyone can create
+   many, so together they also share a monthly limit, `EVAL_TEAMS_BUDGET_INR` (₹2000).
 5. **Provider names** come from `ENABLED_PROVIDERS`, so the control plane never needs provider keys.
 6. **The chaos header is always available.** It affects only the caller's own request.
 7. **Config changes, including key revocation, take up to 10 s** to reach the gateway.
@@ -389,7 +400,8 @@ text, which suits short answers such as labels.
     requests refused later, for example for a blocked topic, do.
 13. **Token budget** defaults to 5 million a month.
 14. **A cache hit reports zero usage**, because no tokens were used.
-15. **The agent does not check who owns an order.** Orders are mock data, and there is no customer login.
+15. **The agent does not check who owns an order.** Orders are mock data, and there is no customer login. Each visitor
+    (IP address) may send 200 messages a day, so that nobody can use up the agent's budget.
 16. **Spend on the admin pages comes from traces.** The limit itself is enforced from Redis counters, so the two can
     differ slightly if traces were dropped.
 17. **`USD_TO_INR` defaults to 90.** This is a placeholder; set it to the current rate before submission.

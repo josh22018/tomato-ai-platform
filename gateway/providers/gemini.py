@@ -1,7 +1,8 @@
 from gateway.providers.base import ErrorKind, OpenAICompatibleProvider
 
 # Gemini 3 expects the thought signature it attached to each tool call to be sent back. A tool call made
-# by Groq has none, so we send this placeholder. UNVERIFIED: must be checked with a real key.
+# by Groq has none, so we send a placeholder. Google documents this value, but not where it goes in the
+# OpenAI format. UNVERIFIED: must be checked with a real key. If Gemini refuses it, we fall back to Groq.
 PLACEHOLDER_SIGNATURE = {"google": {"thought_signature": "skip_thought_signature_validator"}}
 
 

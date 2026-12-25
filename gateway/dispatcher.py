@@ -81,10 +81,11 @@ class Dispatcher:
         attempts: list[Attempt],
     ) -> tuple:
         failed_providers: set[str] = set()
+        rejections: list[ApiError] = []  # refusals that the client should see if nobody can answer
         try:
             async with asyncio.timeout(REQUEST_DEADLINE_SECONDS):
                 answer = await self._try_each_model(
-                    call, models, streaming, chaos_provider, attempts, failed_providers
+                    call, models, streaming, chaos_provider, attempts, failed_providers, rejections
                 )
                 if answer is None:
                     # If a rate-limited model will be ready soon, one short wait beats an error.
@@ -92,12 +93,15 @@ class Dispatcher:
                     if wait is not None and wait <= MAX_WAIT_FOR_COOLDOWN_SECONDS:
                         await asyncio.sleep(wait)
                         answer = await self._try_each_model(
-                            call, models, streaming, chaos_provider, attempts, failed_providers
+                            call, models, streaming, chaos_provider, attempts, failed_providers, rejections
                         )
                 if answer is not None:
                     return answer
         except TimeoutError:
             attempts.append(Attempt("-", "-", "request_deadline"))
+
+        if rejections:
+            raise rejections[0]
 
         wait = self._seconds_until_ready(models, failed_providers)
         raise ApiError(
@@ -116,6 +120,7 @@ class Dispatcher:
         chaos_provider: str | None,
         attempts: list[Attempt],
         failed_providers: set[str],
+        rejections: list[ApiError],
     ) -> tuple | None:
         """One pass over the models. Returns (model, result), or None if none could answer."""
         for model in models:
@@ -135,7 +140,13 @@ class Dispatcher:
                 return model, await self._call_with_retry(call, provider, model, streaming, attempts)
             except ProviderError as error:
                 if error.kind == ErrorKind.BAD_REQUEST:
-                    raise ApiError(400, error.message, "invalid_request_error", "invalid_request") from error
+                    # Providers differ in what they accept, so another one may still answer.
+                    rejections.append(
+                        ApiError(400, error.message, "invalid_request_error", "invalid_request")
+                    )
+                elif error.kind == ErrorKind.MODEL_REJECTED and len(models) == 1:
+                    # No fallback was allowed. A 503 would wrongly tell the client to try again.
+                    rejections.append(ApiError(422, error.message, "api_error", "model_rejected"))
                 if error.kind == ErrorKind.RATE_LIMITED:
                     wait = min(error.retry_after or DEFAULT_COOLDOWN_SECONDS, MAX_COOLDOWN_SECONDS)
                     self.cooldown_until[model] = time.monotonic() + wait

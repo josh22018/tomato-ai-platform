@@ -57,12 +57,29 @@ async def test_short_retry_after_is_retried_on_the_same_model():
     assert await run(dispatcher) == (GROQ_SMALL, ["rate_limited", "ok"])
 
 
-async def test_bad_request_is_returned_without_fallback():
+async def test_another_provider_may_accept_what_the_first_refused():
+    dispatcher, groq, _ = build([error(ErrorKind.BAD_REQUEST)])
+    assert await run(dispatcher) == (GEMINI, ["bad_request", "ok"])
+    assert groq.calls == [GROQ_SMALL]
+    assert dispatcher.breakers["groq"].state == CLOSED
+
+
+@pytest.mark.parametrize("second_error", [ErrorKind.BAD_REQUEST, ErrorKind.MISCONFIGURED])
+async def test_bad_request_is_returned_if_nobody_accepts_it(second_error):
     dispatcher, _, gemini = build([error(ErrorKind.BAD_REQUEST)])
+    gemini.errors = [error(second_error)]
     with pytest.raises(ApiError) as raised:
         await run(dispatcher)
     assert raised.value.status_code == 400
-    assert gemini.calls == []
+
+
+async def test_a_model_we_may_not_use_does_not_block_its_provider():
+    dispatcher, groq, _ = build([error(ErrorKind.MODEL_REJECTED)])
+    assert await run(dispatcher, chaos="gemini") == (GROQ_LARGE, ["model_rejected", "ok"])
+    groq.errors = [error(ErrorKind.MODEL_REJECTED)]
+    with pytest.raises(ApiError) as raised:  # no fallback: say so, instead of "try again later"
+        await dispatcher.complete({}, [GROQ_SMALL], None, [])
+    assert (raised.value.status_code, raised.value.code) == (422, "model_rejected")
 
 
 async def test_everything_failing_gives_503():

@@ -34,7 +34,7 @@ class RequestRecord:
     model: str = ""
     attempts: list[Attempt] = field(default_factory=list)
 
-    reservation: Reservation | None = None
+    reservations: list[Reservation] = field(default_factory=list)
     estimated_input_tokens: int = 0
     input_tokens: int = 0
     output_tokens: int = 0

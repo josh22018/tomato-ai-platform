@@ -1,4 +1,4 @@
-"""Checks a deployed platform from the outside. Makes about 15 cheap LLM calls.
+"""Checks a deployed platform from the outside. Makes about 20 cheap LLM calls.
 
 ADMIN_PASSWORD=... uv run python -m scripts.check_live https://your-domain
 """
@@ -8,6 +8,8 @@ import sys
 import time
 
 import httpx
+
+from shared.pricing import DEFAULT_ROUTE_MODELS, MODELS
 
 QUESTION = "Reply with one short sentence: what is a tomato?"
 WEATHER_TOOL = {
@@ -37,12 +39,16 @@ class LiveSite:
     def new_key(self, **options) -> str:
         return self.client.post("/api/eval/team", json=options).json()["api_key"]
 
-    def ask(self, key: str, messages: list | str, chaos: str = "", **body) -> httpx.Response:
+    def ask(
+        self, key: str, messages: list | str, chaos: str = "", no_fallback: bool = False, **body
+    ) -> httpx.Response:
         if isinstance(messages, str):
             messages = [{"role": "user", "content": messages}]
         headers = {"Authorization": f"Bearer {key}"}
         if chaos:
             headers["X-Tomato-Chaos"] = f"fail-provider={chaos}"
+        if no_fallback:
+            headers["X-Tomato-No-Fallback"] = "true"
         body = {"model": "auto", "messages": messages, **body}
         return self.client.post("/v1/chat/completions", headers=headers, json=body)
 
@@ -74,6 +80,16 @@ def check_gateway(site: LiveSite, key: str, providers: list[str]) -> str:
     mock = site.ask(key, "Say hi", model="mock-model")
     site.check("The mock provider is off", mock.headers.get("x-tomato-model") != "mock-model")
     return first.headers.get("x-tomato-request-id", "")
+
+
+def check_models(site: LiveSite, key: str, providers: list[str]) -> None:
+    """Asks every model once, because an account may not have access to all of them."""
+    for model in DEFAULT_ROUTE_MODELS:
+        if MODELS[model].provider in providers:
+            response = site.ask(key, f"Say hi, {model}", model=model, no_fallback=True)
+            site.check(
+                f"Model {model}", response.is_success, "" if response.is_success else response.text[:200]
+            )
 
 
 def check_tools(site: LiveSite, key: str, providers: list[str]) -> None:
@@ -135,6 +151,7 @@ def main() -> None:
 
     key = site.new_key()
     request_id = check_gateway(site, key, providers)
+    check_models(site, key, providers)
     if len(providers) >= 2:
         check_tools(site, key, providers)
     check_limits(site)

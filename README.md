@@ -52,7 +52,7 @@ docker compose -f docker-compose.yml -f docker-compose.test.yml up -d --build --
   gateway control_plane worker agent fake_upstream caddy
 CONTRACT_BASE_URL=http://localhost TEST_REDIS_URL=redis://localhost:56379/1 uv run pytest
 
-uv run python -m scripts.check_live https://your-domain   # checks a deployed platform; about 15 LLM calls
+uv run python -m scripts.check_live https://your-domain   # checks a deployed platform; about 20 LLM calls
 uv run python -m scripts.measure_cache   # why the cache checks words as well as similarity
 ```
 
@@ -107,3 +107,4 @@ Not deployed yet.
 | 23 Dec 2026 | Claude Code (Opus 5.6) | Wrote Phase 3: traces, worker, dashboard, prompt registry, evals, refund agent and their tests |
 | 23 Dec 2026 | Claude Code (Opus 5.6) | Wrote Phase 4: admin pages, load test and the fixes it led to, shadow traffic, ARCHITECTURE.md |
 | 24 Dec 2026 | Claude Code (Opus 5.6) | Wrote 30 eval cases, crash tests and the trace fix they led to, cleanup, backup, deploy guide and live check |
+| 25 Dec 2026 | Claude Code (Opus 5.6) | Reviewed the code against the provider docs before going live, and fixed what it found (see docs/NOTES.md) |

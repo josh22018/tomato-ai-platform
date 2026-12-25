@@ -22,9 +22,9 @@ Notes for the code walkthrough, one section per phase.
 | 5xx, cannot connect | once, after a random wait | next provider | yes |
 | Timeout | no, the client already waited | next provider | yes |
 | 429 | only if Retry-After is 1 s or less | next model; this one cools down | no |
-| 401, 403 | no | next provider | no |
-| 404, 413, broken tool call | no | next model | no |
-| Other 400 | no | none, the client gets the 400 | no |
+| 401 | no | next provider | no |
+| 403, 404, 413, broken tool call | no | next model | no |
+| Other 400 | no | next provider; if nobody answers, the client gets the 400 | no |
 | Chaos header | no | next provider | no |
 
 **Questions I should expect**
@@ -152,3 +152,15 @@ reads the others again.
 model, that is one run a day.
 
 **Cleanup** (`worker/cleanup.py`) runs when the worker starts, then once a day.
+
+## Review before going live
+
+| Problem | Why it mattered | Fix |
+|---|---|---|
+| A 403 for one model marked its whole provider as failed | Google restricts `gemini-2.5-flash-lite`. With a new account, a Groq outage would have given 503 | 403 skips only that model; added `gemini-3.5-flash-lite` |
+| A 400 went straight to the client | If Gemini refuses a tool call made by Groq, the refund agent breaks in the middle of a chat | Ask another provider first |
+| Anyone can create eval teams, each with a new budget | Unlimited spending with our keys | A shared monthly limit for all of them |
+| The agent page has no login | One visitor could use up its monthly budget | 200 messages a day for each visitor |
+| Gemini 3.8 Flash doubles in price on 1 January | Budgets would count half of the real cost | The date is in `shared/pricing.py` |
+
+- *Can a visitor fake the address in `X-Forwarded-For`?* No. Caddy replaces it with the real one. I tested that.

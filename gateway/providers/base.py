@@ -19,7 +19,7 @@ class ErrorKind(Enum):
     RATE_LIMITED = "rate_limited"  # 429: this model's quota is used up, next model
     MODEL_REJECTED = "model_rejected"  # this model cannot serve the request, next model
     MISCONFIGURED = "misconfigured"  # our API key is wrong: next provider
-    BAD_REQUEST = "bad_request"  # the client's mistake: no fallback
+    BAD_REQUEST = "bad_request"  # refused as invalid: ask another provider before blaming the client
 
 
 class ProviderError(Exception):
@@ -55,9 +55,10 @@ class OpenAICompatibleProvider(Provider):
     def classify_error(self, status_code: int, error: dict) -> ErrorKind:
         if status_code == 429:
             return ErrorKind.RATE_LIMITED
-        if status_code in (401, 403):
+        if status_code == 401:
             return ErrorKind.MISCONFIGURED
-        if status_code in (404, 413):  # model retired, or prompt too large for this model
+        # 403: our account may not use this model. 404: it was retired. 413: the prompt is too long for it.
+        if status_code in (403, 404, 413):
             return ErrorKind.MODEL_REJECTED
         if status_code >= 500 or status_code == 408:
             return ErrorKind.UNAVAILABLE

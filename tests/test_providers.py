@@ -24,6 +24,7 @@ def provider(provider_class, handler):
         (GroqProvider, 503, {}, ErrorKind.UNAVAILABLE),
         (GroqProvider, 401, {}, ErrorKind.MISCONFIGURED),
         (GroqProvider, 404, {}, ErrorKind.MODEL_REJECTED),
+        (GeminiProvider, 403, {}, ErrorKind.MODEL_REJECTED),
         (GroqProvider, 400, {"error": {"message": "bad"}}, ErrorKind.BAD_REQUEST),
         (GroqProvider, 400, {"error": {"code": "tool_use_failed"}}, ErrorKind.MODEL_REJECTED),
         (GeminiProvider, 400, [{"error": {"message": "API key not valid."}}], ErrorKind.MISCONFIGURED),

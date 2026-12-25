@@ -10,6 +10,7 @@ from gateway.app import app
 from gateway.auth import authenticate
 from gateway.background import wait_for_background_work
 from gateway.dispatcher import Dispatcher
+from gateway.limits import ALL_EVAL_TEAMS
 from gateway.providers.base import ErrorKind
 from gateway.routing import RoutePolicy
 from shared.pricing import DEFAULT_ROUTE_MODELS
@@ -154,6 +155,22 @@ async def test_failed_request_gives_the_reservation_back(client, providers):
     await wait_for_background_work()
     assert response.status_code == 503
     assert app.state.limiter.settled == [(0.0, 0)]
+
+
+async def test_eval_teams_also_share_one_budget(client):
+    app.dependency_overrides[authenticate] = lambda: make_team(is_eval=True)
+    assert (await client.post("/v1/chat/completions", json=HELLO)).status_code == 200
+    await wait_for_background_work()
+    assert len(app.state.limiter.settled) == 2  # its own budget and the shared one
+
+    app.state.limiter = FakeLimiter()
+    app.state.limiter.empty_budgets = [ALL_EVAL_TEAMS]
+    assert (await client.post("/v1/chat/completions", json=HELLO)).status_code == 429
+    await wait_for_background_work()
+    assert app.state.limiter.settled == [(0.0, 0)]  # its own reservation was given back
+
+    app.dependency_overrides[authenticate] = lambda: make_team()
+    assert (await client.post("/v1/chat/completions", json=HELLO)).status_code == 200
 
 
 # --- cache ---
@@ -328,6 +345,7 @@ async def test_no_shadow_for_zero_percent_cache_hits_tools_or_errors(client, pro
     tool = {"type": "function", "function": {"name": "f", "parameters": {}}}
     await client.post("/v1/chat/completions", json={**HELLO, "tools": [tool]})
     providers["groq"].errors = [error(ErrorKind.BAD_REQUEST)]
+    providers["gemini"].errors = [error(ErrorKind.BAD_REQUEST)]
     await client.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "x"}]})
     await wait_for_background_work()
     assert app.state.traces.shadow_jobs == []

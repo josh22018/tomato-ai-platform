@@ -22,6 +22,7 @@ CACHE_MAX_KEYS = 10_000
 class TeamContext:
     team_id: int
     team_name: str
+    is_eval: bool
     key_id: int
     routes: dict[str, RoutePolicy]
     rpm_limit: int
@@ -99,6 +100,7 @@ async def load_team(key_hash: str) -> TeamContext | None:
     return TeamContext(
         team_id=team.id,
         team_name=team.name,
+        is_eval=team.is_eval,
         key_id=key_id,
         routes=routes,
         rpm_limit=team.rpm_limit,

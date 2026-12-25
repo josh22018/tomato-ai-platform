@@ -28,6 +28,7 @@ Set these in `.env`:
 | `GROQ_API_KEY`, `GEMINI_API_KEY` | Your keys. Set a spending cap in both provider consoles too |
 | `EVAL_HOOKS_ENABLED` | `true`, because the judges need the two eval endpoints |
 | `USD_TO_INR` | Today's exchange rate |
+| `EVAL_TEAMS_BUDGET_INR` | Monthly limit for all eval teams together. The default is 2000 |
 
 ```bash
 # 4. Start
@@ -44,7 +45,8 @@ On your laptop, in the project folder. `ADMIN_PASSWORD` is the one from the VM's
 ADMIN_PASSWORD=... uv run python -m scripts.check_live https://your-domain
 ```
 
-Every line should say PASS.
+Every line should say PASS. One exception is fine: `gemini-2.5-flash-lite` may fail, because Google restricts it. Then
+remove it from the routes in `/admin/teams`, to save a failed call.
 
 ## Update
 
@@ -82,5 +84,6 @@ docker compose up -d --wait gateway control_plane worker agent caddy
 |---|---|
 | No HTTPS certificate | `docker compose logs caddy`. Usually the DNS record is wrong or port 80 is closed |
 | Requests fail | `docker compose logs gateway`, or the request's fallback chain in `/admin` |
+| The agent says "today's message limit" too early | Its limit counts messages by IP address. Restart it to reset: `docker compose restart agent` |
 | No new traces | `docker compose logs worker` |
 | Undo an update | `git checkout <old commit>`, then start again. If the update had a migration, restore the backup too |

@@ -1,4 +1,7 @@
+from datetime import date
+
 from gateway.routing import LatencyTracker, RoutePolicy, choose_models
+from shared.pricing import usd_prices
 
 GEMINI_BEST, GEMINI_LITE = "gemini-3.8-flash", "gemini-2.5-flash-lite"
 GROQ_LARGE, GROQ_SMALL = "openai/gpt-oss-120b", "openai/gpt-oss-20b"
@@ -56,3 +59,9 @@ def test_route_name_as_model():
 
 def test_disabled_provider_is_left_out():
     assert choose(providers=["gemini"])[1] == [GEMINI_LITE, GEMINI_BEST]
+
+
+def test_announced_price_change_applies_by_itself():
+    assert usd_prices(GEMINI_BEST, date(2026, 12, 31)) == (0.75, 3.75)
+    assert usd_prices(GEMINI_BEST, date(2027, 1, 1)) == (1.50, 7.50)
+    assert usd_prices(GROQ_SMALL, date(2027, 1, 1)) == (0.17, 0.36)
