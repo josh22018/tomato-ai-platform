@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     eval_runner_api_key: str = ""
     agent_api_key: str = ""
 
+    # Used by the MCP server.
+    mcp_api_key: str = ""
+
     mock_provider_enabled: bool = False
     eval_hooks_enabled: bool = False
     # Anyone can create eval teams, each with its own budget. This is the limit for all of them together.

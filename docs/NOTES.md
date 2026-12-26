@@ -164,3 +164,11 @@ model, that is one run a day.
 | Gemini 3.8 Flash doubles in price on 1 January | Budgets would count half of the real cost | The date is in `shared/pricing.py` |
 
 - *Can a visitor fake the address in `X-Forwarded-For`?* No. Caddy replaces it with the real one. I tested that.
+
+## MCP server
+
+`mcp_server/app.py` is one file: two SQL queries, two tools and a key check. The library handles the protocol.
+
+- *What is MCP?* A standard way to give an AI assistant tools. The assistant reads each tool's description, decides which
+  one to call, and we run the SQL. The model never writes SQL itself.
+- *Can it change anything?* No. Both tools only run a fixed `SELECT`.

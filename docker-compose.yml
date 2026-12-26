@@ -111,6 +111,20 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  mcp_server: # lets an AI assistant ask about spending and health; read-only
+    <<: *python-service
+    command: uvicorn mcp_server.app:app --host 0.0.0.0 --port 8003
+    healthcheck:
+      test: [CMD, python, -c, "import socket; socket.create_connection(('localhost', 8003)).close()"]
+      interval: 5s
+      start_period: 30s
+      start_interval: 1s
+    environment:
+      <<: *database-url
+      MCP_API_KEY: ${MCP_API_KEY:?set it in .env}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
   caddy:
     image: caddy:2
     restart: unless-stopped

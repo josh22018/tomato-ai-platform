@@ -12,6 +12,8 @@ flowchart LR
     caddy -->|/v1/*| gateway[gateway: data plane]
     caddy -->|/admin, /api/eval/*| control[control_plane]
     caddy -->|/agent| agent[refund agent]
+    caddy -->|/mcp| mcp[mcp_server]
+    mcp --> pg
     agent -->|OpenAI SDK| gateway
     gateway --> groq[Groq]
     gateway --> gemini[Gemini]
@@ -29,6 +31,7 @@ flowchart LR
 | `control_plane` | Admin UI, dashboard, prompt registry, eval hooks | LLM calls continue; config is frozen |
 | `worker` | Stores traces, runs evals and shadow calls | LLM calls continue; traces queue in Redis |
 | `agent` | Refund demo | Nothing else is affected |
+| `mcp_server` | Answers an AI assistant's questions about spending and health, from the traces | Nothing else is affected |
 
 All Python services share one `pyproject.toml` and one Docker image, started with different commands.
 Alembic migrations run in a one-shot `migrate` container before the others start.
@@ -381,6 +384,9 @@ eligibility in code: the model can request a refund but cannot approve one.
 model through the gateway, using the eval runner's key, so the product team does not pay for it. The user never waits
 for it. Cache hits, failed requests and requests with tools are not copied. "Same answer" in the report means identical
 text, which suits short answers such as labels.
+
+**MCP server.** Two read-only tools, `team_spending` and `platform_health`. It has its own key, `MCP_API_KEY`, because
+spending is not public. Days are in Indian time, like the budgets.
 
 ## 12. Assumptions
 

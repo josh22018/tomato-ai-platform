@@ -11,6 +11,8 @@ flowchart LR
     caddy -->|/v1| gateway[gateway]
     caddy -->|/admin, /api/eval| control[control_plane]
     caddy -->|/agent| agent[refund agent]
+    caddy -->|/mcp| mcp[mcp_server]
+    mcp -->|reads traces| pg
     agent -->|OpenAI SDK| gateway
     gateway --> groq[Groq]
     gateway --> gemini[Gemini]

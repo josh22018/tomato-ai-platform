@@ -3,13 +3,17 @@
 Needs CONTRACT_BASE_URL, and the .env file that the stack was started with.
 """
 
+import json
 import os
 import re
 import time
 import uuid
 
 import httpx
+import httpx2
 import pytest
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
 
 from shared.config import settings
 
@@ -195,3 +199,30 @@ def test_shadow_traffic_reaches_the_report(admin):
 
     page = wait_for(report)
     assert "groq received: hi" in page and "gemini received: hi" in page
+
+
+def test_mcp_server_needs_a_key():
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    for headers in ({}, {"Authorization": "Bearer wrong"}):
+        assert httpx.post(f"{BASE_URL}/mcp", json=body, headers=headers).status_code == 401
+
+
+async def test_mcp_client_sees_todays_spending(admin):
+    name = f"mcp-{uuid.uuid4().hex[:8]}"
+    page = admin.post("/admin/teams", data={"name": name, "rpm_limit": 100, "budget_inr": 50})
+    key = re.search(r"tmt_[\w-]+", page.text).group()
+    assert ask(key).status_code == 200
+    wait_for(lambda: name in admin.get("/admin").text)
+
+    key = {"Authorization": f"Bearer {settings.mcp_api_key}"}
+    async with httpx2.AsyncClient(headers=key) as http_client:
+        async with Client(streamable_http_client(f"{BASE_URL}/mcp", http_client=http_client)) as client:
+            tools = {tool.name for tool in (await client.list_tools()).tools}
+            assert tools == {"team_spending", "platform_health"}
+            spending = json.loads((await client.call_tool("team_spending", {"day": "today"})).content[0].text)
+            health = json.loads((await client.call_tool("platform_health", {"hours": 1})).content[0].text)
+            mistake = await client.call_tool("team_spending", {"day": "last tuesday"})
+    costs = [team["cost_inr"] for team in spending["teams"]]
+    assert costs and costs == sorted(costs, reverse=True)
+    assert health["requests"] > 0
+    assert mistake.is_error and "yesterday" in mistake.content[0].text

@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.4.2
       - run: scripts/create_env.sh
-      - run: docker compose up -d --build --wait --wait-timeout 120 gateway control_plane worker agent fake_upstream caddy
+      - run: docker compose up -d --build --wait --wait-timeout 120 gateway control_plane worker agent mcp_server fake_upstream caddy
       - run: docker compose run --rm migrate alembic check
       - run: uv run pytest tests/test_contract.py tests/test_platform.py tests/test_limits.py
         env:

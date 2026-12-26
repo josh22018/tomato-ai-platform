@@ -26,6 +26,9 @@
 			lb_try_duration 15s
 		}
 	}
+	handle /mcp {
+		reverse_proxy mcp_server:8003
+	}
 	# Errors that Caddy itself produces, in the same shape as the gateway's.
 	handle_errors 413 {
 		header Content-Type application/json

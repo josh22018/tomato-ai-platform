@@ -10,7 +10,7 @@ Needs Docker, and [uv](https://docs.astral.sh/uv/) for the tests.
 
 ```bash
 scripts/create_env.sh    # then set GROQ_API_KEY, GEMINI_API_KEY and EVAL_HOOKS_ENABLED=true in .env
-docker compose up -d --build --wait gateway control_plane worker agent caddy
+docker compose up -d --build --wait gateway control_plane worker agent mcp_server caddy
 ```
 
 ## Try it
@@ -38,6 +38,7 @@ curl -iN localhost/v1/chat/completions -H "Authorization: Bearer $KEY" -H "Conte
 | `/admin/evals` | Two prompt versions on two models: accuracy, latency, cost |
 | `/admin/shadow` | Live model against a candidate, on copies of real requests |
 | `/agent` | The refund agent. No login needed |
+| `/mcp` | MCP server: ask an AI assistant "which team spent the most yesterday?" ([setup](docs/DEPLOY.md)) |
 
 The admin password is `ADMIN_PASSWORD` in `.env`. ORD-1001 and ORD-1002 can be refunded; the other orders each break
 one rule.
@@ -49,7 +50,7 @@ uv run pytest            # unit tests; contract tests are skipped
 
 # Contract tests on the full stack with a fake upstream: no keys, no cost
 docker compose -f docker-compose.yml -f docker-compose.test.yml up -d --build --wait \
-  gateway control_plane worker agent fake_upstream caddy
+  gateway control_plane worker agent mcp_server fake_upstream caddy
 CONTRACT_BASE_URL=http://localhost TEST_REDIS_URL=redis://localhost:56379/1 uv run pytest
 
 uv run python -m scripts.check_live https://your-domain   # checks a deployed platform; about 20 LLM calls
@@ -94,7 +95,7 @@ uv run python -m loadtest.run http://localhost
 | G1 Admin UI | Built; tested from creating a team to revoking its key |
 | G2 Load test | Done. Under 50 ms p95 except for a burst of only cache hits, see below |
 | G3 Shadow traffic | Built; tested against a fake upstream |
-| Bonus: MCP server | Not started |
+| Bonus: MCP server | Built; read-only, tested with the official MCP client |
 
 Not deployed yet.
 
@@ -108,3 +109,4 @@ Not deployed yet.
 | 23 Dec 2026 | Claude Code (Opus 5.6) | Wrote Phase 4: admin pages, load test and the fixes it led to, shadow traffic, ARCHITECTURE.md |
 | 24 Dec 2026 | Claude Code (Opus 5.6) | Wrote 30 eval cases, crash tests and the trace fix they led to, cleanup, backup, deploy guide and live check |
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Reviewed the code against the provider docs before going live, and fixed what it found (see docs/NOTES.md) |
+| 26 Dec 2026 | Claude Code (Opus 5.6) | Wrote the MCP server and its tests |

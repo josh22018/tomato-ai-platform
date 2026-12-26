@@ -32,7 +32,7 @@ Set these in `.env`:
 
 ```bash
 # 4. Start
-docker compose up -d --build --wait gateway control_plane worker agent caddy
+docker compose up -d --build --wait gateway control_plane worker agent mcp_server caddy
 ```
 
 Never use `docker-compose.test.yml` here: it replaces the real providers with a fake one.
@@ -48,12 +48,21 @@ ADMIN_PASSWORD=... uv run python -m scripts.check_live https://your-domain
 Every line should say PASS. One exception is fine: `gemini-2.5-flash-lite` may fail, because Google restricts it. Then
 remove it from the routes in `/admin/teams`, to save a failed call.
 
+## Connect an AI assistant (optional)
+
+The MCP server answers questions such as "which team spent the most yesterday?". `MCP_API_KEY` is in the VM's `.env`.
+For Claude Code:
+
+```bash
+claude mcp add --transport http tomato https://your-domain/mcp --header "Authorization: Bearer YOUR_MCP_API_KEY"
+```
+
 ## Update
 
 ```bash
 scripts/backup.sh
 git pull
-docker compose up -d --build --wait gateway control_plane worker agent caddy
+docker compose up -d --build --wait gateway control_plane worker agent mcp_server caddy
 ```
 
 Migrations run by themselves. While the gateway restarts, Caddy holds new requests for up to 15 seconds.
@@ -73,9 +82,9 @@ budget counters in Redis.
 To restore, which **replaces the current data**:
 
 ```bash
-docker compose stop gateway control_plane worker agent
+docker compose stop gateway control_plane worker agent mcp_server
 docker compose exec -T postgres pg_restore -U tomato -d tomato --clean --if-exists --single-transaction < backups/FILE.dump
-docker compose up -d --wait gateway control_plane worker agent caddy
+docker compose up -d --wait gateway control_plane worker agent mcp_server caddy
 ```
 
 ## If something is wrong
