@@ -22,7 +22,7 @@ Notes for the code walkthrough, one section per phase.
 | 5xx, cannot connect | once, after a random wait | next provider | yes |
 | Timeout | no, the client already waited | next provider | yes |
 | 429 | only if Retry-After is 1 s or less | next model; this one cools down | no |
-| 401 | no | next provider | no |
+| 401, 402 (no credit) | no | next provider | no |
 | 403, 404, 413, broken tool call | no | next model | no |
 | Other 400 | no | next provider; if nobody answers, the client gets the 400 | no |
 | Chaos header | no | next provider | no |
@@ -172,3 +172,10 @@ model, that is one run a day.
 - *What is MCP?* A standard way to give an AI assistant tools. The assistant reads each tool's description, decides which
   one to call, and we run the SQL. The model never writes SQL itself.
 - *Can it change anything?* No. Both tools only run a fixed `SELECT`.
+
+## First test with real Groq (27 Dec)
+
+- Worked without changes: plain and streamed answers, usage in streams, tool calls, JSON schema, fallback, and the agent.
+- `max_tokens: 5` gave an empty answer, because reasoning used up the limit. We now raise small limits to 200.
+- The account's limit is 100 requests a day per model. One eval run needs 60 per model.
+- An account without credit answers 402. We treated that as the client's mistake; now it means "try the next provider".

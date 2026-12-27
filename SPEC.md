@@ -195,7 +195,7 @@ for model in ordered_models:
         5xx, no connection -> record breaker failure; back off and retry once,
                               then mark the provider failed; next model
         timeout            -> record breaker failure; mark the provider failed; next model
-        401                -> our API key is wrong; mark the provider failed; next model
+        401, 402           -> our API key is wrong or has no credit; mark the provider failed; next model
         403, 404, 413      -> we may not use this model, it is retired, or the prompt is too long; next model
         other 4xx          -> remember the refusal; mark the provider failed; next model
 if a provider refused the request: return that 400
@@ -352,7 +352,6 @@ only the differences:
 
 - Where the thought signature sits in Gemini's OpenAI-format `tool_calls`. Google documents our placeholder value, and
   that a missing signature is a 400, but shows the field only in its own format.
-- Whether Groq returns streaming usage through `stream_options.include_usage`.
 - Whether Gemini accepts a raw `json_schema` response format.
 
 ## 11. Observability, evals, agent
@@ -402,6 +401,8 @@ spending is not public. Days are in Indian time, like the budgets.
 9. **Admin UI** has one login from env and a signed, `SameSite=Strict` session cookie. No roles.
 10. **Only known request fields are forwarded** (an allowlist in `gateway/schemas.py`). Unknown fields are dropped.
 11. **Reasoning effort defaults to `low`** on models that reason, to limit latency and cost. Clients can override it.
+    A `max_tokens` below 200 is raised to 200 for them: reasoning counts towards it, and real Groq returned an empty
+    answer for `max_tokens: 5`.
 12. **The RPM limit is per key**, taken from the team. Requests that it refuses do not count towards it;
     requests refused later, for example for a blocked topic, do.
 13. **Token budget** defaults to 5 million a month.

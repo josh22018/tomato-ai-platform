@@ -9,6 +9,7 @@ import httpx
 CONNECT_TIMEOUT_SECONDS = 3
 COMPLETE_TIMEOUT_SECONDS = 20
 BETWEEN_TOKENS_TIMEOUT_SECONDS = 15
+MIN_OUTPUT_TOKENS = 200
 
 
 class ErrorKind(Enum):
@@ -18,7 +19,7 @@ class ErrorKind(Enum):
     TIMEOUT = "timeout"  # already waited long enough: next provider
     RATE_LIMITED = "rate_limited"  # 429: this model's quota is used up, next model
     MODEL_REJECTED = "model_rejected"  # this model cannot serve the request, next model
-    MISCONFIGURED = "misconfigured"  # our API key is wrong: next provider
+    MISCONFIGURED = "misconfigured"  # our key is wrong or has no credit: next provider
     BAD_REQUEST = "bad_request"  # refused as invalid: ask another provider before blaming the client
 
 
@@ -55,7 +56,7 @@ class OpenAICompatibleProvider(Provider):
     def classify_error(self, status_code: int, error: dict) -> ErrorKind:
         if status_code == 429:
             return ErrorKind.RATE_LIMITED
-        if status_code == 401:
+        if status_code in (401, 402):  # 402: our account has no credit left
             return ErrorKind.MISCONFIGURED
         # 403: our account may not use this model. 404: it was retired. 413: the prompt is too long for it.
         if status_code in (403, 404, 413):
@@ -123,6 +124,13 @@ class OpenAICompatibleProvider(Provider):
     def _connection_error(self, error: httpx.HTTPError) -> ProviderError:
         kind = ErrorKind.TIMEOUT if isinstance(error, httpx.TimeoutException) else ErrorKind.UNAVAILABLE
         return ProviderError(kind, f"{self.name}: {type(error).__name__}")
+
+
+def leave_room_for_reasoning(payload: dict) -> dict:
+    """A reasoning model thinks first, and that counts towards the limit. With max_tokens=5, Groq returned
+    an empty answer. So we raise a very small limit: a slightly longer answer is better than none."""
+    limits = {name: payload[name] for name in ("max_tokens", "max_completion_tokens") if payload.get(name)}
+    return {**payload, **{name: max(limit, MIN_OUTPUT_TOKENS) for name, limit in limits.items()}}
 
 
 def read_error(response: httpx.Response) -> dict:

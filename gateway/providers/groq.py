@@ -1,6 +1,6 @@
 import json
 
-from gateway.providers.base import ErrorKind, OpenAICompatibleProvider
+from gateway.providers.base import ErrorKind, OpenAICompatibleProvider, leave_room_for_reasoning
 
 # Groq answers 400 when the model itself wrote a broken tool call or broken JSON.
 # That is not the client's fault, and another model may succeed.
@@ -12,6 +12,7 @@ class GroqProvider(OpenAICompatibleProvider):
 
     def adapt_payload(self, payload: dict) -> dict:
         payload = {**payload, "messages": [remove_gemini_fields(m) for m in payload["messages"]]}
+        payload = leave_room_for_reasoning(payload)
         # These are reasoning models. Low effort keeps latency and cost down unless the client asks.
         payload.setdefault("reasoning_effort", "low")
 

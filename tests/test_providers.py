@@ -23,6 +23,7 @@ def provider(provider_class, handler):
         (GroqProvider, 429, {}, ErrorKind.RATE_LIMITED),
         (GroqProvider, 503, {}, ErrorKind.UNAVAILABLE),
         (GroqProvider, 401, {}, ErrorKind.MISCONFIGURED),
+        (GeminiProvider, 402, [{"error": {"message": "No credit."}}], ErrorKind.MISCONFIGURED),
         (GroqProvider, 404, {}, ErrorKind.MODEL_REJECTED),
         (GeminiProvider, 403, {}, ErrorKind.MODEL_REJECTED),
         (GroqProvider, 400, {"error": {"message": "bad"}}, ErrorKind.BAD_REQUEST),
@@ -89,3 +90,10 @@ def test_groq_moves_the_schema_into_the_prompt_when_streaming():
     streaming = groq.adapt_payload({**PAYLOAD, "response_format": schema_format, "stream": True})
     assert "response_format" not in streaming
     assert '{"type": "object"}' in streaming["messages"][0]["content"]
+
+
+def test_small_limits_leave_room_for_reasoning():
+    groq = GroqProvider("", "", None)
+    assert groq.adapt_payload({**PAYLOAD, "model": "m", "max_tokens": 5})["max_tokens"] == 200
+    assert groq.adapt_payload({**PAYLOAD, "model": "m", "max_tokens": 900})["max_tokens"] == 900
+    assert "max_tokens" not in groq.adapt_payload({**PAYLOAD, "model": "m"})

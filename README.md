@@ -84,14 +84,14 @@ uv run python -m loadtest.run http://localhost
 
 | Item | Status |
 |---|---|
-| M1 Gateway | Built; tested against a fake upstream, not yet against the real providers |
-| M2 Routing and resilience | Built; tested against a fake upstream, not yet against the real providers |
+| M1 Gateway | Built; works with real Groq. Real Gemini is not tested yet |
+| M2 Routing and resilience | Built; works with real Groq. Real Gemini is not tested yet |
 | M3 Budgets and limits | Built; concurrency tested on real Redis |
 | M4 Semantic cache | Built; tested on real pgvector. Hit rate is on the dashboard |
 | M5 Guardrails | Built; JSON repair tested against a fake upstream |
 | M6 Prompt registry and evals | Built, with 30 test cases; accuracy numbers need the real providers |
 | M7 Observability | Built; tested with the worker killed |
-| M8 Reference agent | Built; tested against a fake upstream |
+| M8 Reference agent | Built; works with real Groq |
 | G1 Admin UI | Built; tested from creating a team to revoking its key |
 | G2 Load test | Done. Under 50 ms p95 except for a burst of only cache hits, see below |
 | G3 Shadow traffic | Built; tested against a fake upstream |
@@ -110,3 +110,4 @@ Not deployed yet.
 | 24 Dec 2026 | Claude Code (Opus 5.6) | Wrote 30 eval cases, crash tests and the trace fix they led to, cleanup, backup, deploy guide and live check |
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Reviewed the code against the provider docs before going live, and fixed what it found (see docs/NOTES.md) |
 | 26 Dec 2026 | Claude Code (Opus 5.6) | Wrote the MCP server and its tests |
+| 27 Dec 2026 | Claude Code (Opus 5.6) | Tested with real Groq and fixed what that showed |
