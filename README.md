@@ -100,15 +100,30 @@ uv run python -m loadtest.run http://localhost
 | M3 Budgets and limits | Built; concurrency tested on real Redis |
 | M4 Semantic cache | Built; tested on real pgvector. Hit rate is on the dashboard |
 | M5 Guardrails | Built; JSON repair tested against a fake upstream |
-| M6 Prompt registry and evals | Built, with 30 test cases; accuracy numbers need the real providers |
+| M6 Prompt registry and evals | Built; run on the live site with two real models, see below |
 | M7 Observability | Built; tested with the worker killed |
-| M8 Reference agent | Built; works with real Groq |
+| M8 Reference agent | Built; works on the live site, on Groq with Gemini as backup |
 | G1 Admin UI | Built; tested from creating a team to revoking its key |
 | G2 Load test | Done. Under 50 ms p95 except for a burst of only cache hits, see below |
 | G3 Shadow traffic | Built; tested against a fake upstream |
 | Bonus: MCP server | Built; read-only, tested with the official MCP client |
 
 Deployed on 27 December 2026.
+
+## Eval results
+
+`support-triage` prompt, 30 cases, on the live site with real models, 27 Dec 2026. 120 answers, no failed calls.
+
+| Prompt | Model | Accuracy | Latency p50 | Cost of 30 answers |
+|---|---|---|---|---|
+| v2 | openai/gpt-oss-20b | 96.7% | 239 ms | ₹0.092 |
+| v2 | gemini-3.5-flash-lite | 96.7% | 1192 ms | ₹0.874 |
+| v1 | openai/gpt-oss-20b | 0% | 269 ms | ₹0.098 |
+| v1 | gemini-3.5-flash-lite | 0% | 874 ms | ₹0.261 |
+
+v1 describes the message in a sentence. v2 must reply with one label, which is what the check compares, so v1 scores 0
+by design of the check. With v2 both models are equally accurate, and `gpt-oss-20b` is about 9 times cheaper. Both
+failed the same case: a question about the refund policy, which they labelled `refund` instead of `other`.
 
 ## AI usage log
 
@@ -121,4 +136,4 @@ Deployed on 27 December 2026.
 | 24 Dec 2026 | Claude Code (Opus 5.6) | Wrote 30 eval cases, crash tests and the trace fix they led to, cleanup, backup, deploy guide and live check |
 | 25 Dec 2026 | Claude Code (Opus 5.6) | Reviewed the code against the provider docs before going live, and fixed what it found (see docs/NOTES.md) |
 | 26 Dec 2026 | Claude Code (Opus 5.6) | Wrote the MCP server and its tests |
-| 27 Dec 2026 | Claude Code (Opus 5.6) | Tested with real Groq and fixed what that showed |
+| 27 Dec 2026 | Claude Code (Opus 5.6) | Tested with real Groq and Gemini and fixed what that showed; deployed; designed the web pages and drew their pictures |
