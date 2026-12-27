@@ -12,7 +12,8 @@
 <body>
   {% include "_header.html" %}
   <main>
-    {% if not request.session.get("is_admin") %}<p class="muted">You can look at everything here. To change something, <a href="/admin/login">log in</a>.</p>{% endif %}
+    {% if not request.session.get("is_admin") %}<p class="muted">You can look at everything here. To change something, <a href="/admin/login">log in</a>.</p>
+    {% else %}<form method="post" action="/admin/logout" class="logout"><button class="quiet">Log out</button></form>{% endif %}
     {% block content %}{% endblock %}
   </main>
   {% include "_footer.html" %}

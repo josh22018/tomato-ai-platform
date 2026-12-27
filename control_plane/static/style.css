@@ -20,11 +20,7 @@ header nav, footer nav { flex: none; }
 footer { justify-content: space-between; border-top: 2px solid var(--leaf); color: var(--muted); }
 .intro { display: flex; align-items: center; gap: 18px; }
 .intro p { margin: 4px 0 0; }
-nav details { position: relative; }
-nav summary { color: var(--muted); cursor: pointer; }
-nav summary[aria-current] { color: var(--red); font-weight: 600; }
-.menu { position: absolute; z-index: 1; top: 30px; right: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 24px; background: var(--surface); border: 1.5px solid var(--line); border-radius: 12px; }
-.menu button { padding: 0; }
+.logout { text-align: right; }
 header strong { font-size: 20px; }
 nav { display: flex; flex-wrap: wrap; gap: 4px 18px; flex: 1; }
 nav a, .tabs a { color: var(--muted); text-decoration: none; }
@@ -38,8 +34,11 @@ main > *, #live > *, #run > * { margin-bottom: 16px; }
 .tabs { display: flex; gap: 16px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px; }
 .tiles .card { display: flex; flex-direction: column; }
+.tiles a { text-decoration: none; }
+.tiles a:hover { border-color: var(--red); }
 .tiles span { color: var(--muted); }
 .tiles b { font-size: 26px; font-weight: 600; }
+.tiles a b { font: 600 20px var(--serif); }
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; }
 .columns .card { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }

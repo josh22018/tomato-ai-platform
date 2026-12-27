@@ -15,6 +15,13 @@
   </div>
 
   <section class="tiles">
+    <a class="card" href="/admin/evals"><b>Evals</b><small>which prompt and model is best</small></a>
+    <a class="card" href="/admin/prompts"><b>Prompts</b><small>versions, live without a deploy</small></a>
+    <a class="card" href="/admin/teams"><b>Teams</b><small>keys, limits, budgets, routing</small></a>
+    <a class="card" href="/admin/shadow"><b>Shadow</b><small>try a new model on real requests</small></a>
+  </section>
+
+  <section class="tiles">
     <div class="card"><span>Requests</span><b>{{ "{:,}".format(totals.requests) }}</b><small>{{ totals.refused }} refused (4xx)</small></div>
     <div class="card"><span>Latency p50</span><b>{{ totals.p50|ms }}</b><small>successful requests</small></div>
     <div class="card"><span>Latency p95</span><b>{{ totals.p95|ms }}</b><small>successful requests</small></div>

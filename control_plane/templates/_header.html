@@ -6,17 +6,7 @@
     <a href="/" {% if path == "/" %}aria-current="page"{% endif %}>Home</a>
     <a href="/guide" {% if path == "/guide" %}aria-current="page"{% endif %}>Guide</a>
     <a href="/agent">Refund agent</a>
-    <details>
-      <summary {% if path.startswith("/admin") %}aria-current="page"{% endif %}>Dashboard</summary>
-      <div class="menu">
-        <a href="/admin" {% if path == "/admin" or "/traces" in path %}aria-current="page"{% endif %}>Overview</a>
-        <a href="/admin/teams" {% if "/teams" in path %}aria-current="page"{% endif %}>Teams</a>
-        <a href="/admin/prompts" {% if "/prompts" in path %}aria-current="page"{% endif %}>Prompts</a>
-        <a href="/admin/evals" {% if "/evals" in path %}aria-current="page"{% endif %}>Evals</a>
-        <a href="/admin/shadow" {% if "/shadow" in path %}aria-current="page"{% endif %}>Shadow</a>
-        {% if request.session.get("is_admin") %}<form method="post" action="/admin/logout"><button class="quiet">Log out</button></form>{% endif %}
-      </div>
-    </details>
+    <a href="/admin" {% if path.startswith("/admin") %}aria-current="page"{% endif %}>Dashboard</a>
     <a href="https://github.com/josh22018/tomato-ai-platform">Code</a>
   </nav>
 </header>
