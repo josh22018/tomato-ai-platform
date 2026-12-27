@@ -10,20 +10,18 @@
   <script src="/admin/static/chart.js" defer></script>
 </head>
 <body>
-  <header>
-    <strong>🍅 Tomato AI</strong>
-    <nav>
-      <a href="/">Home</a>
-      {% set path = request.url.path %}
-      <a href="/admin" {% if path == "/admin" or "/traces" in path %}aria-current="page"{% endif %}>Dashboard</a>
+  {% set path = request.url.path %}
+  {% include "_header.html" %}
+  <div class="subnav">
+    <nav aria-label="Dashboard pages">
+      <a href="/admin" {% if path == "/admin" or "/traces" in path %}aria-current="page"{% endif %}>Overview</a>
       <a href="/admin/teams" {% if "/teams" in path %}aria-current="page"{% endif %}>Teams</a>
       <a href="/admin/prompts" {% if "/prompts" in path %}aria-current="page"{% endif %}>Prompts</a>
       <a href="/admin/evals" {% if "/evals" in path %}aria-current="page"{% endif %}>Evals</a>
       <a href="/admin/shadow" {% if "/shadow" in path %}aria-current="page"{% endif %}>Shadow</a>
-      <a href="/agent">Refund agent</a>
     </nav>
     <form method="post" action="/admin/logout"><button class="quiet">Log out</button></form>
-  </header>
+  </div>
   <main>{% block content %}{% endblock %}</main>
 </body>
 </html>

@@ -1,0 +1,12 @@
+{# The same bar on every page. agent/page.html has its own copy, and a test compares the two. #}
+{% set path = request.url.path %}
+<header>
+  <strong>🍅 Tomato AI</strong>
+  <nav>
+    <a href="/" {% if path == "/" %}aria-current="page"{% endif %}>Home</a>
+    <a href="/guide" {% if path == "/guide" %}aria-current="page"{% endif %}>Guide</a>
+    <a href="/agent">Refund agent</a>
+    <a href="/admin" {% if path.startswith("/admin") %}aria-current="page"{% endif %}>Dashboard</a>
+    <a href="https://github.com/josh22018/tomato-ai-platform">Code</a>
+  </nav>
+</header>

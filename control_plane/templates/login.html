@@ -7,9 +7,9 @@
   <link rel="stylesheet" href="/admin/static/style.css">
 </head>
 <body>
+  {% include "_header.html" %}
   <main class="login">
-    <h1>🍅 Tomato AI</h1>
-    <a href="/">Home</a>
+    <h1>Log in</h1>
     <form method="post" class="card stack">
       <label>Admin password <input type="password" name="password" required autofocus autocomplete="current-password"></label>
       {% if error %}<p class="bad" role="alert">{{ error }}</p>{% endif %}

@@ -228,6 +228,10 @@ async def test_mcp_client_sees_todays_spending(admin):
     assert mistake.is_error and "yesterday" in mistake.content[0].text
 
 
-def test_home_page_links_to_everything():
-    page = httpx.get(BASE_URL).text
-    assert 'href="/agent"' in page and 'href="/admin"' in page
+def test_every_page_has_the_same_navigation_bar():
+    def bar(path: str) -> list[str]:
+        header = httpx.get(BASE_URL + path).text.split("<header>")[1].split("</header>")[0]
+        return re.findall(r'<a href="([^"]+)"[^>]*>([^<]+)</a>', header)
+
+    assert len(bar("/")) == 5
+    assert bar("/") == bar("/guide") == bar("/agent") == bar("/admin/login")

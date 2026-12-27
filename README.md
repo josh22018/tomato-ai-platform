@@ -10,6 +10,7 @@ Trade-offs and limits: [ARCHITECTURE.md](ARCHITECTURE.md). Deployment and backup
 
 | What | Where | Login |
 |---|---|---|
+| Guide: what to try, step by step | [/guide](https://54-66-146-241.sslip.io/guide) | None |
 | Refund agent | [/agent](https://54-66-146-241.sslip.io/agent) | None |
 | Dashboard and admin pages | [/admin](https://54-66-146-241.sslip.io/admin) | The admin password is in the submission, not in this public repository |
 | API | `POST /v1/chat/completions` | `curl -X POST https://54-66-146-241.sslip.io/api/eval/team` returns a key |

@@ -14,14 +14,17 @@ h1, h2, h3, header strong { font-family: var(--serif); }
 h1 { font-size: 30px; margin: 0; }
 h2 { font-size: 20px; margin: 0 0 8px; }
 small, .muted { color: var(--muted); }
-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 10px 24px; border-bottom: 2px solid var(--leaf); }
+header, .subnav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 32px; padding: 14px max(16px, calc((100% - 1128px) / 2)); }
+header { justify-content: space-between; border-bottom: 2px solid var(--leaf); }
+header nav { flex: none; }
+.subnav { padding-top: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
 header strong { font-size: 20px; }
 nav { display: flex; flex-wrap: wrap; gap: 4px 18px; flex: 1; }
 nav a, .tabs a { color: var(--muted); text-decoration: none; }
 nav a[aria-current], .tabs a[aria-current] { color: var(--red); font-weight: 600; }
 main { max-width: 1160px; margin: 0 auto; padding: 24px 16px; }
 main > *, #live > *, #run > * { margin-bottom: 16px; }
-.login { max-width: 360px; padding-top: 15vh; }
+.login { max-width: 360px; padding-top: 10vh; }
 /* The uneven corners look drawn by hand. */
 .card { background: var(--surface); border: 1.5px solid var(--line); border-radius: 14px 22px 12px 24px / 20px 12px 24px 14px; padding: 18px; }
 .title-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
@@ -79,3 +82,13 @@ button.quiet, .button.quiet { color: var(--red); background: none; text-shadow: 
 h3 { font-size: 15px; margin: 0; }
 label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
 label.check input { width: auto; }
+
+.hero { display: grid; grid-template-columns: 1fr 1.15fr; gap: 24px; align-items: center; min-height: calc(100vh - 70px); }
+.hero h1 { font-size: clamp(42px, 5.4vw, 72px); line-height: 1.05; letter-spacing: -0.02em; }
+.hero em { color: var(--red); }
+.hero p { font-size: 18px; max-width: 420px; margin: 20px 0 28px; }
+.hero .button { display: inline-block; padding: 16px 30px; font-size: 16px; }
+.hero img { width: 100%; height: auto; }
+.flow { display: flex; flex-wrap: wrap; gap: 6px 14px; list-style: none; margin: 0; padding: 0; font: italic 18px var(--serif); }
+.flow li:not(:last-child)::after { content: "→"; margin-left: 14px; color: var(--red); }
+@media (max-width: 760px) { .hero { grid-template-columns: 1fr; } }

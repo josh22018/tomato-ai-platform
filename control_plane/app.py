@@ -31,8 +31,13 @@ for page in (eval_hooks, login, dashboard, teams, prompts, evals, shadow):
 
 @app.get("/")
 async def home(request: Request):
+    return templates.TemplateResponse(request, "home.html")
+
+
+@app.get("/guide")
+async def guide(request: Request):
     site = f"https://{settings.site_address}" if settings.uses_https() else "http://localhost"
-    return templates.TemplateResponse(request, "home.html", {"site": site})
+    return templates.TemplateResponse(request, "guide.html", {"site": site})
 
 
 @app.get("/healthz")
