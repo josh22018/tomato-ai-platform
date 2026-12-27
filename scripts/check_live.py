@@ -60,7 +60,13 @@ def check_basics(site: LiveSite) -> None:
         plain = httpx.get(site.url.replace("https://", "http://"))
         site.check("HTTP redirects to HTTPS", plain.headers.get("location", "").startswith("https://"))
     site.check("A wrong key gets 401", site.ask("wrong", QUESTION).status_code == 401)
-    site.check("Admin needs a login", site.client.get("/admin").status_code in (303, 307, 401))
+    change = site.client.post(
+        "/admin/teams", data={"name": "x", "rpm_limit": 1, "budget_inr": 1}, follow_redirects=False
+    )
+    site.check(
+        "Admin pages are public, changes need a login",
+        site.client.get("/admin").status_code == 200 and change.status_code == 303,
+    )
 
 
 def check_gateway(site: LiveSite, key: str, providers: list[str]) -> str:

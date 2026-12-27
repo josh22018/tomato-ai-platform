@@ -11,7 +11,10 @@
 </head>
 <body>
   {% include "_header.html" %}
-  <main>{% block content %}{% endblock %}</main>
+  <main>
+    {% if not request.session.get("is_admin") %}<p class="muted">You can look at everything here. To change something, <a href="/admin/login">log in</a>.</p>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
   {% include "_footer.html" %}
 </body>
 </html>

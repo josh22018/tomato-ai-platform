@@ -13,8 +13,8 @@ router = APIRouter()
 
 
 def require_admin(request: Request) -> None:
-    """Every admin page depends on this."""
-    if not request.session.get("is_admin"):
+    """Every admin page depends on this. Anyone can look; only the admin can change something."""
+    if request.method != "GET" and not request.session.get("is_admin"):
         raise HTTPException(303, headers={"Location": "/admin/login"})
 
 

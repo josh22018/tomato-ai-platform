@@ -399,6 +399,7 @@ spending is not public. Days are in Indian time, like the budgets.
 7. **Config changes, including key revocation, take up to 10 s** to reach the gateway.
 8. **Prompts are shared** across teams. Teams own keys, routes, budgets and cache entries.
 9. **Admin UI** has one login from env and a signed, `SameSite=Strict` session cookie. No roles.
+   Anyone can look at the pages, so that judges need no password; every change needs the login.
 10. **Only known request fields are forwarded** (an allowlist in `gateway/schemas.py`). Unknown fields are dropped.
 11. **Reasoning effort defaults to `low`** on models that reason, to limit latency and cost. Clients can override it.
     A `max_tokens` below 200 is raised to 200 for them: reasoning counts towards it, and real Groq returned an empty

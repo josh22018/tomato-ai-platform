@@ -12,7 +12,7 @@ Trade-offs and limits: [ARCHITECTURE.md](ARCHITECTURE.md). Deployment and backup
 |---|---|---|
 | Guide: what to try, step by step | [/guide](https://54-66-146-241.sslip.io/guide) | None |
 | Refund agent | [/agent](https://54-66-146-241.sslip.io/agent) | None |
-| Dashboard and admin pages | [/admin](https://54-66-146-241.sslip.io/admin) | The admin password is in the submission, not in this public repository |
+| Dashboard and admin pages | [/admin](https://54-66-146-241.sslip.io/admin) | None to look. Changing something needs the admin password |
 | API | `POST /v1/chat/completions` | `curl -X POST https://54-66-146-241.sslip.io/api/eval/team` returns a key |
 
 ## Setup
@@ -51,7 +51,7 @@ curl -iN localhost/v1/chat/completions -H "Authorization: Bearer $KEY" -H "Conte
 | `/agent` | The refund agent. No login needed |
 | `/mcp` | MCP server: ask an AI assistant "which team spent the most yesterday?" ([setup](docs/DEPLOY.md)) |
 
-The admin password is `ADMIN_PASSWORD` in `.env`. ORD-1001 and ORD-1002 can be refunded; the other orders each break
+Anyone can look at the admin pages. Changes need `ADMIN_PASSWORD` from `.env`. ORD-1001 and ORD-1002 can be refunded; the other orders each break
 one rule.
 
 ## Tests

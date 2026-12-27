@@ -49,11 +49,30 @@ def wait_for(check, seconds=20):
     raise AssertionError("timed out")
 
 
-@pytest.mark.parametrize(
-    "path", ["", "/traces/x", "/prompts", "/prompts/x", "/teams", "/teams/1", "/shadow", "/evals", "/evals/1"]
-)
-def test_admin_pages_need_a_login(path):
+@pytest.mark.parametrize("path", ["", "/prompts", "/teams", "/teams/1", "/shadow", "/evals"])
+def test_anyone_can_look_at_the_admin_pages(path):
     response = httpx.get(f"{BASE_URL}/admin{path}")
+    assert response.status_code == 200
+    assert "log in" in response.text and "Log out" not in response.text
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/teams",
+        "/teams/1",
+        "/teams/1/keys",
+        "/teams/1/keys/1/revoke",
+        "/teams/1/routes",
+        "/teams/1/routes/x/delete",
+        "/prompts",
+        "/prompts/x/versions",
+        "/prompts/x/promote",
+        "/evals",
+    ],
+)
+def test_changes_need_a_login(path):
+    response = httpx.post(f"{BASE_URL}/admin{path}")
     assert (response.status_code, response.headers["location"]) == (303, "/admin/login")
 
 

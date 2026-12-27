@@ -14,7 +14,7 @@
         <a href="/admin/prompts" {% if "/prompts" in path %}aria-current="page"{% endif %}>Prompts</a>
         <a href="/admin/evals" {% if "/evals" in path %}aria-current="page"{% endif %}>Evals</a>
         <a href="/admin/shadow" {% if "/shadow" in path %}aria-current="page"{% endif %}>Shadow</a>
-        {% if path.startswith("/admin") and path != "/admin/login" %}<form method="post" action="/admin/logout"><button class="quiet">Log out</button></form>{% endif %}
+        {% if request.session.get("is_admin") %}<form method="post" action="/admin/logout"><button class="quiet">Log out</button></form>{% endif %}
       </div>
     </details>
     <a href="https://github.com/josh22018/tomato-ai-platform">Code</a>
