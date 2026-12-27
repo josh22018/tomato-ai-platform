@@ -26,6 +26,9 @@
 			lb_try_duration 15s
 		}
 	}
+	handle / { # the home page
+		reverse_proxy control_plane:8001
+	}
 	handle /mcp {
 		reverse_proxy mcp_server:8003
 	}

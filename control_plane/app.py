@@ -3,11 +3,12 @@
 import secrets
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from control_plane import dashboard, eval_hooks, evals, login, prompts, shadow, teams
+from control_plane.templating import templates
 from shared.config import settings
 from shared.errors import install_error_handlers
 from shared.redactor import configure_logging
@@ -26,6 +27,12 @@ app.add_middleware(
 app.mount("/admin/static", StaticFiles(directory=Path(__file__).parent / "static"))
 for page in (eval_hooks, login, dashboard, teams, prompts, evals, shadow):
     app.include_router(page.router)
+
+
+@app.get("/")
+async def home(request: Request):
+    site = f"https://{settings.site_address}" if settings.uses_https() else "http://localhost"
+    return templates.TemplateResponse(request, "home.html", {"site": site})
 
 
 @app.get("/healthz")

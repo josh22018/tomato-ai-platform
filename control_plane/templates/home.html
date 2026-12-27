@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tomato AI Platform</title>
+  <link rel="stylesheet" href="/admin/static/style.css">
+</head>
+<body>
+<main>
+  <h1>🍅 Tomato AI Platform</h1>
+  <p class="muted">One OpenAI-compatible API over Groq and Gemini, with routing, fallback, budgets, guardrails, a semantic cache, evals and tracing.</p>
+  <div class="columns">
+    <section class="card">
+      <h2><a href="/agent">Refund agent</a></h2>
+      <p>Chat with an agent that uses the gateway for every model call. Try "Refund ORD-1001, the food was cold", then ORD-1003. No login needed.</p>
+    </section>
+    <section class="card">
+      <h2><a href="/admin">Dashboard and admin</a></h2>
+      <p>Latency, errors, spending and the fallback chain of every request. Also teams, prompts, evals and shadow traffic. Needs the admin password.</p>
+    </section>
+  </div>
+  <section class="card">
+    <h2>Try the API</h2>
+    <pre>curl -X POST {{ site }}/api/eval/team        # returns {"api_key": "..."}
+export KEY=tmt_...
+
+curl -i {{ site }}/v1/chat/completions \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"model": "auto", "messages": [{"role": "user", "content": "Say hello"}]}'
+
+# Make one provider fail for this request only: add this header
+  -H "X-Tomato-Chaos: fail-provider=gemini"</pre>
+  </section>
+  <p><a href="https://github.com/josh22018/tomato-ai-platform">Source code and documentation</a></p>
+</main>
+</body>
+</html>

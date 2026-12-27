@@ -226,3 +226,8 @@ async def test_mcp_client_sees_todays_spending(admin):
     assert costs and costs == sorted(costs, reverse=True)
     assert health["requests"] > 0
     assert mistake.is_error and "yesterday" in mistake.content[0].text
+
+
+def test_home_page_links_to_everything():
+    page = httpx.get(BASE_URL).text
+    assert 'href="/agent"' in page and 'href="/admin"' in page
