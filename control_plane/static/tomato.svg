@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 760" fill="none">
+  <defs>
+    <radialGradient id="body" cx="0.64" cy="0.66" r="0.78">
+      <stop offset="0" stop-color="#ffb04a"/><stop offset="0.3" stop-color="#ff7a2e"/>
+      <stop offset="0.62" stop-color="#ee3524"/><stop offset="0.88" stop-color="#c3161c"/><stop offset="1" stop-color="#8e0f1a"/>
+    </radialGradient>
+    <radialGradient id="rim" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.84" stop-color="#fff" stop-opacity="0"/><stop offset="0.96" stop-color="#ffd9cf" stop-opacity="0.55"/><stop offset="1" stop-color="#fff" stop-opacity="0.85"/>
+    </radialGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.95"/><stop offset="1" stop-color="#fff" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d3f3d6"/><stop offset="0.45" stop-color="#4fb668"/><stop offset="1" stop-color="#14713a"/>
+    </linearGradient>
+    <linearGradient id="glassA" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff8a5c" stop-opacity="0.15"/><stop offset="0.35" stop-color="#ffb489" stop-opacity="0.75"/>
+      <stop offset="0.7" stop-color="#dfe6ee" stop-opacity="0.85"/><stop offset="1" stop-color="#ff6a45" stop-opacity="0.35"/>
+    </linearGradient>
+    <linearGradient id="glassB" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#cfd9e4" stop-opacity="0.25"/><stop offset="0.4" stop-color="#e9eef4" stop-opacity="0.9"/>
+      <stop offset="0.75" stop-color="#ffc59b" stop-opacity="0.75"/><stop offset="1" stop-color="#cfd9e4" stop-opacity="0.35"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="shadow" x="-30%" y="-100%" width="160%" height="300%"><feGaussianBlur stdDeviation="24"/></filter>
+    <clipPath id="inside"><path id="shape" d="M450 214C520 176 640 184 700 268C764 358 744 500 664 582C604 644 528 660 450 654C372 660 296 644 236 582C156 500 136 358 200 268C260 184 380 176 450 214Z"/></clipPath>
+  </defs>
+
+  <ellipse cx="450" cy="700" rx="250" ry="24" fill="#c3161c" opacity="0.28" filter="url(#shadow)"/>
+
+  <!-- the streams behind the tomato -->
+  <g stroke-linecap="round">
+    <path d="M-40 250C120 130 260 330 450 330S760 90 960 170" stroke="url(#glassB)" stroke-width="46"/>
+    <path d="M-40 238C120 118 260 318 450 318S760 78 960 158" stroke="#fff" stroke-opacity="0.9" stroke-width="5"/>
+    <path d="M-40 271C120 151 260 351 450 351S760 111 960 191" stroke="#9fb0c2" stroke-opacity="0.55" stroke-width="2"/>
+  </g>
+
+  <use href="#shape" fill="url(#body)" fill-opacity="0.95"/>
+  <g clip-path="url(#inside)">
+    <path d="M450 214C360 300 330 520 400 670" stroke="#7d0b16" stroke-opacity="0.35" stroke-width="22" filter="url(#soft)"/>
+    <path d="M450 214C560 300 610 480 540 670" stroke="#7d0b16" stroke-opacity="0.28" stroke-width="22" filter="url(#soft)"/>
+    <ellipse cx="560" cy="500" rx="120" ry="105" fill="#ffc15e" opacity="0.6" filter="url(#soft)"/>
+    <path d="M100 330C260 300 300 420 450 420S640 250 800 250" stroke="#fff" stroke-opacity="0.22" stroke-width="40"/>
+    <path d="M150 560C280 650 600 660 750 540" stroke="#fff" stroke-opacity="0.35" stroke-width="8" filter="url(#soft)"/>
+  </g>
+  <use href="#shape" fill="url(#rim)" stroke="#fff" stroke-opacity="0.75" stroke-width="3"/>
+  <path d="M214 330C236 262 300 226 356 236C308 262 272 310 262 384C256 432 214 430 206 392C202 370 206 350 214 330Z" fill="url(#shine)"/>
+  <ellipse cx="238" cy="476" rx="13" ry="27" transform="rotate(-14 238 476)" fill="#fff" opacity="0.6"/>
+  <path d="M690 330C716 400 706 480 664 532" stroke="#fff" stroke-opacity="0.65" stroke-width="7" stroke-linecap="round"/>
+
+  <!-- leaves -->
+  <g fill="url(#leaf)" fill-opacity="0.93" stroke="#fff" stroke-opacity="0.75" stroke-width="2.5" stroke-linejoin="round">
+    <path d="M450 232C390 178 300 176 246 226C318 218 372 254 450 246Z"/>
+    <path d="M450 232C510 178 600 176 654 226C582 218 528 254 450 246Z"/>
+    <path d="M444 236C396 252 352 300 350 368C392 334 440 312 462 244Z"/>
+    <path d="M456 236C504 252 552 296 560 360C514 330 462 312 440 244Z"/>
+    <path d="M446 238C424 188 384 150 336 140C362 184 392 226 446 246Z"/>
+    <path d="M454 238C476 188 516 150 564 140C538 184 508 226 454 246Z"/>
+    <path d="M432 236C440 184 436 142 414 104L456 90C476 134 478 188 470 238C458 250 444 250 432 236Z"/>
+  </g>
+  <path d="M446 226C454 180 452 142 440 108" stroke="#fff" stroke-opacity="0.7" stroke-width="5" stroke-linecap="round"/>
+  <g stroke="#fff" stroke-opacity="0.65" stroke-width="2.5" stroke-linecap="round">
+    <path d="M430 234C370 206 320 204 276 218"/><path d="M470 234C530 206 580 204 624 218"/>
+    <path d="M440 252C406 274 378 312 364 346"/><path d="M462 252C500 274 530 308 548 340"/>
+  </g>
+
+  <!-- the stream in front -->
+  <g stroke-linecap="round">
+    <path d="M-40 640C140 700 250 470 450 520S740 690 960 500" stroke="url(#glassA)" stroke-width="58"/>
+    <path d="M-40 622C140 682 250 452 450 502S740 672 960 482" stroke="#fff" stroke-opacity="0.95" stroke-width="6"/>
+    <path d="M-40 648C140 708 250 478 450 528S740 698 960 508" stroke="#ff5a36" stroke-opacity="0.35" stroke-width="7"/>
+    <path d="M-40 667C140 727 250 497 450 547S740 717 960 527" stroke="#b7624c" stroke-opacity="0.45" stroke-width="2"/>
+  </g>
+</svg>
