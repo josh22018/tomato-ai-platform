@@ -228,10 +228,11 @@ async def test_mcp_client_sees_todays_spending(admin):
     assert mistake.is_error and "yesterday" in mistake.content[0].text
 
 
-def test_every_page_has_the_same_navigation_bar():
-    def bar(path: str) -> list[str]:
-        header = httpx.get(BASE_URL + path).text.split("<header>")[1].split("</header>")[0]
-        return re.findall(r'<a href="([^"]+)"[^>]*>([^<]+)</a>', header)
+def test_every_page_has_the_same_header_and_footer():
+    def links(path: str, tag: str) -> list[str]:
+        part = httpx.get(BASE_URL + path).text.split(f"<{tag}>")[1].split(f"</{tag}>")[0]
+        return re.findall(r'<a href="([^"]+)"[^>]*>([^<]+)</a>', part)
 
-    assert len(bar("/")) == 5
-    assert bar("/") == bar("/guide") == bar("/agent") == bar("/admin/login")
+    for tag, count in (("header", 5), ("footer", 3)):
+        assert len(links("/", tag)) == count
+        assert links("/", tag) == links("/guide", tag) == links("/agent", tag) == links("/admin/login", tag)
