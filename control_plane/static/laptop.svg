@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none" stroke="#2b1d16" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+  <ellipse cx="200" cy="286" rx="170" ry="8" fill="#2b1d16" fill-opacity="0.16" stroke="none"/>
+  <!-- the screen -->
+  <path d="M72 30Q74 20 86 20L316 17Q328 17 329 28L334 206L68 208Z" fill="#e23a26"/>
+  <path d="M88 38L313 35L317 190L85 192Z" fill="#fffaf0"/>
+  <!-- the chart -->
+  <path d="M112 164L144 128L172 142L204 92L236 112L286 62V170H112Z" fill="#ff8d74" fill-opacity="0.35" stroke="none"/>
+  <path d="M110 56V171H296" stroke-width="5"/>
+  <path d="M144 134V168M172 148V168M204 98V168M236 118V168" stroke-width="3" stroke-dasharray="5 8"/>
+  <path d="M112 164L144 128L172 142L204 92L236 112L286 62" stroke="#2c6e37" stroke-width="8"/>
+  <g fill="#f2b632" stroke-width="4"><circle cx="144" cy="128" r="8"/><circle cx="172" cy="142" r="8"/><circle cx="204" cy="92" r="8"/><circle cx="236" cy="112" r="8"/></g>
+  <!-- a small tomato on the last point -->
+  <circle cx="286" cy="66" r="17" fill="#e23a26" stroke-width="5"/>
+  <path d="M286 52L274 46M286 52L298 46M286 52V40" stroke="#2c6e37" stroke-width="6"/>
+  <!-- the keyboard -->
+  <path d="M68 208L334 206L380 262Q382 274 368 274L34 276Q20 276 23 264Z" fill="#f2b632"/>
+  <path d="M84 222L318 220M76 234L328 232M66 246L338 244" stroke-width="5" stroke-dasharray="15 9"/>
+  <path d="M164 258H240L246 270H158Z" fill="#fffaf0" stroke-width="4"/>
+</svg>

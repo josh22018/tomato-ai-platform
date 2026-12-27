@@ -3,7 +3,10 @@
 {% block content %}
 <div id="live" hx-get="/admin?hours={{ hours }}" hx-select="#live" hx-swap="outerHTML" hx-trigger="every 10s [!document.querySelector('.plot:hover')]">
   <div class="title-row">
-    <h1>Dashboard</h1>
+    <div class="intro">
+      <img src="/admin/static/laptop.svg" alt="" width="150" height="112">
+      <div><h1>Dashboard</h1><p class="muted">Every request, what it cost and who answered it.</p></div>
+    </div>
     <div class="tabs">
       {% for value, window in windows.items() %}
       <a href="/admin?hours={{ value }}" {% if value == hours %}aria-current="true"{% endif %}>{{ window[0] }}</a>

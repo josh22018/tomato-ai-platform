@@ -6,8 +6,6 @@
   <title>Refund agent · Tomato AI</title>
   <link rel="stylesheet" href="/admin/static/style.css">
   <style>
-    .agent-intro { display: flex; align-items: center; gap: 18px; }
-    .agent-intro p { margin: 4px 0 0; }
     #chat { min-height: 260px; display: flex; flex-direction: column; gap: 10px; }
     #chat div { max-width: 85%; padding: 8px 12px; border-radius: 10px; white-space: pre-wrap; background: var(--page); }
     #chat .user { align-self: flex-end; border: 1px solid var(--line); }
@@ -23,12 +21,21 @@
       <a href="/">Home</a>
       <a href="/guide">Guide</a>
       <a href="/agent" aria-current="page">Refund agent</a>
-      <a href="/admin">Dashboard</a>
+      <details>
+        <summary>Dashboard</summary>
+        <div class="menu">
+          <a href="/admin">Overview</a>
+          <a href="/admin/teams">Teams</a>
+          <a href="/admin/prompts">Prompts</a>
+          <a href="/admin/evals">Evals</a>
+          <a href="/admin/shadow">Shadow</a>
+        </div>
+      </details>
       <a href="https://github.com/josh22018/tomato-ai-platform">Code</a>
     </nav>
   </header>
   <main>
-    <div class="agent-intro">
+    <div class="intro">
       <img src="/admin/static/agent.svg" alt="" width="120" height="120">
       <div><h1>Refund agent</h1><p class="muted">Tell me which order went wrong. I check the rules, then refund it if I can.</p></div>
     </div>

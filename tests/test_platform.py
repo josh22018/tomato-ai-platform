@@ -233,6 +233,12 @@ def test_every_page_has_the_same_header_and_footer():
         part = httpx.get(BASE_URL + path).text.split(f"<{tag}>")[1].split(f"</{tag}>")[0]
         return re.findall(r'<a href="([^"]+)"[^>]*>([^<]+)</a>', part)
 
-    for tag, count in (("header", 5), ("footer", 3)):
+    for tag, count in (("header", 9), ("footer", 3)):
         assert len(links("/", tag)) == count
         assert links("/", tag) == links("/guide", tag) == links("/agent", tag) == links("/admin/login", tag)
+
+
+def test_every_dashboard_page_has_one_header_and_a_footer(admin):
+    for path in ("", "/teams", "/prompts", "/evals", "/shadow"):
+        page = admin.get("/admin" + path).text
+        assert page.count("<header>") == 1 and page.count("<footer>") == 1

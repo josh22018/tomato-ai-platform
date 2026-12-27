@@ -14,11 +14,17 @@ h1, h2, h3, header strong { font-family: var(--serif); }
 h1 { font-size: 30px; margin: 0; }
 h2 { font-size: 20px; margin: 0 0 8px; }
 small, .muted { color: var(--muted); }
-header, .subnav, footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 32px; padding: 14px max(16px, calc((100% - 1128px) / 2)); }
+header, footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 32px; padding: 14px max(16px, calc((100% - 1128px) / 2)); }
 header { justify-content: space-between; border-bottom: 2px solid var(--leaf); }
 header nav, footer nav { flex: none; }
 footer { justify-content: space-between; border-top: 2px solid var(--leaf); color: var(--muted); }
-.subnav { padding-top: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.intro { display: flex; align-items: center; gap: 18px; }
+.intro p { margin: 4px 0 0; }
+nav details { position: relative; }
+nav summary { color: var(--muted); cursor: pointer; }
+nav summary[aria-current] { color: var(--red); font-weight: 600; }
+.menu { position: absolute; z-index: 1; top: 30px; right: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 24px; background: var(--surface); border: 1.5px solid var(--line); border-radius: 12px; }
+.menu button { padding: 0; }
 header strong { font-size: 20px; }
 nav { display: flex; flex-wrap: wrap; gap: 4px 18px; flex: 1; }
 nav a, .tabs a { color: var(--muted); text-decoration: none; }
