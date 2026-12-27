@@ -6,6 +6,8 @@
   <title>Refund agent · Tomato AI</title>
   <link rel="stylesheet" href="/admin/static/style.css">
   <style>
+    .agent-intro { display: flex; align-items: center; gap: 18px; }
+    .agent-intro p { margin: 4px 0 0; }
     #chat { min-height: 260px; display: flex; flex-direction: column; gap: 10px; }
     #chat div { max-width: 85%; padding: 8px 12px; border-radius: 10px; white-space: pre-wrap; background: var(--page); }
     #chat .user { align-self: flex-end; border: 1px solid var(--line); }
@@ -26,7 +28,10 @@
     </nav>
   </header>
   <main>
-    <h1>Refund agent</h1>
+    <div class="agent-intro">
+      <img src="/admin/static/agent.svg" alt="" width="120" height="120">
+      <div><h1>Refund agent</h1><p class="muted">Tell me which order went wrong. I check the rules, then refund it if I can.</p></div>
+    </div>
     <div class="columns">
       <section class="card">
         <div id="chat" aria-live="polite"><div>Hi! Tell me your order ID and what went wrong.</div></div>

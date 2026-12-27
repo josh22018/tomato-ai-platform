@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none" stroke="#2b1d16" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+  <ellipse cx="200" cy="378" rx="92" ry="9" fill="#2b1d16" fill-opacity="0.16" stroke="none"/>
+  <!-- legs and shoes -->
+  <path d="M170 296V352M230 296V352"/>
+  <path d="M172 352C148 344 130 356 128 372H176ZM228 352C252 344 270 356 272 372H224Z" fill="#fffaf0"/>
+  <!-- the waving arm -->
+  <path d="M300 200C332 196 346 170 344 132"/>
+  <path d="M328 128C318 108 326 98 334 108L336 86C338 76 348 78 348 88C352 78 362 82 360 92C368 86 376 92 372 102L364 126C358 138 336 140 328 128Z" fill="#fffaf0"/>
+  <!-- the body -->
+  <path d="M200 98C250 72 318 104 318 188C318 262 266 306 200 306S82 262 82 188C82 104 150 72 200 98Z" fill="#e23a26"/>
+  <path d="M104 178C104 146 118 126 138 118" stroke="#ffb9a6" stroke-width="10"/>
+  <!-- leaves -->
+  <path d="M200 100C178 74 150 72 128 88C150 92 160 104 166 122C180 106 190 106 200 126C210 106 220 106 234 122C240 104 250 92 272 88C250 72 222 74 200 100Z" fill="#2c6e37"/>
+  <path d="M200 98C200 80 206 66 218 56" stroke="#2c6e37" stroke-width="13"/>
+  <!-- the headset -->
+  <path d="M84 176C72 92 126 40 200 40S328 92 316 176" stroke-width="9"/>
+  <rect x="66" y="166" width="32" height="54" rx="15" fill="#f2b632"/>
+  <rect x="302" y="166" width="32" height="54" rx="15" fill="#f2b632"/>
+  <path d="M82 220C84 254 112 266 146 262"/>
+  <circle cx="152" cy="262" r="8" fill="#2b1d16"/>
+  <!-- the face -->
+  <g fill="#2b1d16" stroke="none"><ellipse cx="164" cy="182" rx="9" ry="13"/><ellipse cx="236" cy="182" rx="9" ry="13"/><g fill="#fff"><circle cx="167" cy="177" r="3.5"/><circle cx="239" cy="177" r="3.5"/></g></g>
+  <path d="M150 156C156 148 166 146 174 150M226 150C234 146 244 148 250 156"/>
+  <path d="M168 214C180 244 220 244 232 214Z" fill="#fffaf0"/>
+  <g fill="#ff8d74" stroke="none"><ellipse cx="136" cy="212" rx="13" ry="8"/><ellipse cx="264" cy="212" rx="13" ry="8"/></g>
+  <!-- the coin -->
+  <path d="M98 244C70 252 56 268 54 288"/>
+  <circle cx="52" cy="316" r="34" fill="#f2b632"/>
+  <path d="M40 300H64M40 311H64M42 300C62 298 62 322 42 322L58 334" stroke-width="5"/>
+  <path d="M34 290C40 278 62 276 72 288" stroke="#2b1d16"/>
+</svg>
