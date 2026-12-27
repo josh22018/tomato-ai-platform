@@ -7,36 +7,22 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍅</text></svg>">
   <link rel="stylesheet" href="/admin/static/style.css">
   <style>
-    /* This page is always light, unlike the admin pages. */
-    :root { color-scheme: light; --page: #f5f7fa; --surface: #ffffff; --line: #e2e6eb; --text: #0b0b0c; --muted: #565c66; --blue: #b3261e; }
-    body { overflow-x: hidden; }
-    header { padding: 18px max(24px, calc((100vw - 1160px) / 2)); border: 0; justify-content: space-between; background: #fcfdfe; }
-    header strong { font-size: 19px; }
-    header nav { flex: none; gap: 4px 28px; }
-    header nav a { color: var(--text); }
-    header nav a:hover { text-decoration: underline; }
-    .hero { background: linear-gradient(160deg, #fbfdff, #eceff4); }
-    .hero > div { max-width: 1160px; margin: 0 auto; padding: 0 16px; min-height: min(680px, calc(100vh - 70px)); display: grid; grid-template-columns: 1fr 1.1fr; align-items: center; }
-    .hero h1 { font-size: clamp(42px, 5.6vw, 76px); line-height: 1.06; font-weight: 300; letter-spacing: -0.03em; text-transform: uppercase; margin: 0 0 22px; position: relative; }
-    .hero p { font-size: 18px; max-width: 460px; margin: 0 0 30px; }
-    .hero img { width: 122%; margin-right: -22%; display: block; mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent); }
-    .buttons { display: flex; gap: 12px; flex-wrap: wrap; }
-    .button { padding: 13px 24px; border-radius: 999px; border: 1px solid #cfd4db; background: #fff; color: var(--text); text-decoration: none; font-weight: 500; }
-    .button.main { background: #0b0b0c; border-color: #0b0b0c; color: #fff; }
-    .button:hover { box-shadow: 0 6px 18px rgb(20 20 40 / 0.16); }
-    .card { border-radius: 18px; padding: 22px; }
-    .flow { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; list-style: none; padding: 0; margin: 24px 0 32px; }
-    .flow li { padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
-    .flow li:not(:last-child)::after { content: "→"; margin-left: 12px; opacity: 0.5; }
+    header { padding: 16px max(16px, calc((100vw - 1128px) / 2)); justify-content: space-between; }
+    header nav { flex: none; }
+    .hero { display: grid; grid-template-columns: 1fr 1.15fr; gap: 24px; align-items: center; padding: 28px 0 36px; }
+    .hero h1 { font-size: clamp(42px, 5.4vw, 72px); line-height: 1.05; letter-spacing: -0.02em; margin: 0 0 20px; }
+    .hero h1 em { color: var(--red); }
+    .hero p { font-size: 18px; max-width: 460px; margin: 0 0 28px; }
+    .hero img { width: 100%; height: auto; display: block; }
+    .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+    .buttons .button { padding: 16px 30px; font-size: 16px; }
+    .flow { display: flex; gap: 6px 14px; justify-content: center; flex-wrap: wrap; list-style: none; padding: 14px 0; border: solid var(--leaf); border-width: 2px 0; font: italic 18px var(--serif); }
+    .flow li:not(:last-child)::after { content: "→"; margin-left: 14px; color: var(--red); }
     .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
-    .features h2 { margin: 0 0 6px; }
-    .features p { margin: 0; color: var(--muted); }
-    pre { overflow-x: auto; }
-    footer { text-align: center; padding: 24px 0 40px; }
-    @media (max-width: 760px) {
-      .hero > div { grid-template-columns: 1fr; padding-top: 40px; }
-      .hero img { width: 100%; margin: 0; }
-    }
+    .features h2 { color: var(--leaf); }
+    .features p { margin: 0; }
+    footer { text-align: center; padding: 16px 0 32px; }
+    @media (max-width: 760px) { .hero { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -49,29 +35,30 @@
     <a href="https://github.com/josh22018/tomato-ai-platform">Code</a>
   </nav>
 </header>
-<section class="hero"><div>
-  <div>
-    <h1>Every AI call, one gateway</h1>
-    <p class="muted">An OpenAI-compatible API over Groq and Gemini. It picks the model, survives provider failures, protects personal data and keeps every team within its budget.</p>
-    <div class="buttons">
-      <a class="button main" href="/agent">Try the refund agent →</a>
-      <a class="button" href="/admin">Open the dashboard</a>
-    </div>
-  </div>
-  <img src="/admin/static/tomato.svg" alt="" width="900" height="760" style="height: auto">
-</div></section>
 <main>
+  <section class="hero">
+    <div>
+      <h1>Every AI call, <em>one gateway</em></h1>
+      <p class="muted">An OpenAI-compatible API over Groq and Gemini. It picks the model, survives provider failures, protects personal data and keeps every team within its budget.</p>
+      <div class="buttons">
+        <a class="button" href="/agent">Try the refund agent</a>
+        <a class="button quiet" href="/admin">Open the dashboard →</a>
+      </div>
+    </div>
+    <img src="/admin/static/tomato.webp" alt="A painting of a tomato, a tomato slice and leaves" width="961" height="743">
+  </section>
+
   <ol class="flow" aria-label="The path of a request">
     <li>API key</li><li>Limits</li><li>Guardrails</li><li>Budget</li><li>Cache</li><li>Best model</li><li>Trace</li>
   </ol>
 
   <div class="features">
-    <section class="card"><h2>🔀 Routing and fallback</h2><p>Cheapest, fastest or best model, for each team. If a provider fails, another one answers.</p></section>
-    <section class="card"><h2>💰 Budgets and limits</h2><p>Monthly rupee and token budgets that hold even when many requests arrive at once.</p></section>
-    <section class="card"><h2>🛡️ Guardrails</h2><p>Personal data is removed before a request leaves. Blocked topics and JSON output are checked.</p></section>
-    <section class="card"><h2>⚡ Semantic cache</h2><p>The same question in other words can reuse an answer, with a word check against wrong hits.</p></section>
-    <section class="card"><h2>🧪 Prompts and evals</h2><p>Versioned prompts, compared on accuracy, latency and cost, and promoted without a deploy.</p></section>
-    <section class="card"><h2>📈 Tracing</h2><p>Latency, errors, spending and the full fallback chain of every request, on one dashboard.</p></section>
+    <section class="card"><h2>Routing and fallback</h2><p>Cheapest, fastest or best model, for each team. If a provider fails, another one answers.</p></section>
+    <section class="card"><h2>Budgets and limits</h2><p>Monthly rupee and token budgets that hold even when many requests arrive at once.</p></section>
+    <section class="card"><h2>Guardrails</h2><p>Personal data is removed before a request leaves. Blocked topics and JSON output are checked.</p></section>
+    <section class="card"><h2>Semantic cache</h2><p>The same question in other words can reuse an answer, with a word check against wrong hits.</p></section>
+    <section class="card"><h2>Prompts and evals</h2><p>Versioned prompts, compared on accuracy, latency and cost, and promoted without a deploy.</p></section>
+    <section class="card"><h2>Tracing</h2><p>Latency, errors, spending and the full fallback chain of every request, on one dashboard.</p></section>
   </div>
 
   <section class="card">
@@ -80,7 +67,8 @@
   </section>
 
   <section class="card" id="api">
-    <h2>Try the API</h2>
+    <h2>For developers: try the API</h2>
+    <p>Apps use the gateway by sending it web requests. Paste these commands into a terminal to do the same: get a key, ask a question, then make a provider fail on purpose.</p>
     <pre># 1. Get a key: returns {"api_key": "..."}
 curl -X POST {{ site }}/api/eval/team
 export KEY=tmt_...
