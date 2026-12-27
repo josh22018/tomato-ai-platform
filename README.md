@@ -95,8 +95,8 @@ uv run python -m loadtest.run http://localhost
 
 | Item | Status |
 |---|---|
-| M1 Gateway | Built; works with real Groq. Real Gemini is not tested yet |
-| M2 Routing and resilience | Built; works with real Groq. Real Gemini is not tested yet |
+| M1 Gateway | Built; works with real Groq and real Gemini |
+| M2 Routing and resilience | Built; works on the live site: Groq to Gemini, Gemini to Groq, and a switch in the middle of a tool conversation. `gemini-3.8-flash` was overloaded at Google on 27 Dec, and `gemini-2.5-flash-lite` is closed to new accounts; the gateway skips both |
 | M3 Budgets and limits | Built; concurrency tested on real Redis |
 | M4 Semantic cache | Built; tested on real pgvector. Hit rate is on the dashboard |
 | M5 Guardrails | Built; JSON repair tested against a fake upstream |
