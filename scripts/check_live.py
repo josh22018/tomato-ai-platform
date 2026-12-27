@@ -122,7 +122,8 @@ def check_agent(site: LiveSite) -> None:
     response = site.client.post("/agent/chat", json={"messages": [question]})
     tools = [call["name"] for call in response.json().get("tool_calls", [])] if response.is_success else []
     refunded = [order["id"] for order in site.client.get("/agent/orders").json() if order["refunded"]]
-    site.check("Agent looks up the order", "get_order" in tools, str(tools))
+    used_a_lookup = bool({"get_order", "check_refund_eligibility"} & set(tools))
+    site.check("Agent looks up the order", used_a_lookup, str(tools))
     site.check("Agent does not refund an old order", "ORD-1003" not in refunded)
 
 

@@ -4,6 +4,16 @@ An OpenAI-compatible LLM gateway: one API over Groq and Gemini, with routing, re
 breakers, budgets, guardrails and a semantic cache. Design: [SPEC.md](SPEC.md). Plan: [PLAN.md](PLAN.md).
 Trade-offs and limits: [ARCHITECTURE.md](ARCHITECTURE.md). Deployment and backups: [docs/DEPLOY.md](docs/DEPLOY.md). Code walkthrough: [docs/NOTES.md](docs/NOTES.md).
 
+## Live
+
+**https://54-66-146-241.sslip.io** (AWS, one VM)
+
+| What | Where | Login |
+|---|---|---|
+| Refund agent | [/agent](https://54-66-146-241.sslip.io/agent) | None |
+| Dashboard and admin pages | [/admin](https://54-66-146-241.sslip.io/admin) | The admin password is in the submission, not in this public repository |
+| API | `POST /v1/chat/completions` | `curl -X POST https://54-66-146-241.sslip.io/api/eval/team` returns a key |
+
 ## Setup
 
 Needs Docker, and [uv](https://docs.astral.sh/uv/) for the tests.
@@ -97,7 +107,7 @@ uv run python -m loadtest.run http://localhost
 | G3 Shadow traffic | Built; tested against a fake upstream |
 | Bonus: MCP server | Built; read-only, tested with the official MCP client |
 
-Not deployed yet.
+Deployed on 27 December 2026.
 
 ## AI usage log
 
