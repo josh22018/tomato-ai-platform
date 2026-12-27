@@ -13,6 +13,7 @@
   <header>
     <strong>🍅 Tomato AI</strong>
     <nav>
+      <a href="/">Home</a>
       {% set path = request.url.path %}
       <a href="/admin" {% if path == "/admin" or "/traces" in path %}aria-current="page"{% endif %}>Dashboard</a>
       <a href="/admin/teams" {% if "/teams" in path %}aria-current="page"{% endif %}>Teams</a>
